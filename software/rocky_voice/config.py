@@ -8,7 +8,12 @@ MODELS = Path(os.environ.get("ROCKY_MODELS", Path.home() / ".cache" / "rocky"))
 # Voice
 VOICE = "en-US-Chirp3-HD-Fenrir"        # any Google voice name works here
 PIPER_VOICE = "en_US-ryan-medium"       # offline backup
-ROBOTIC = 0.4                           # 0 natural, 1 full robot. Or say "sound more robotic"
+ROBOTIC = 0                             # 0 natural, 1 full robot. Or say "sound more robotic"
+
+# Little noises around its words. Sounds you ask for, games and timers always play.
+CHIRP_FROM = 0.8                        # only feelings at least this strong get a noise
+CHIRP_GAP = 90                          # and at most one in this many seconds
+THINKING_AFTER = 1.5                    # seconds before the quiet thinking sound starts
 GOOGLE_LIMIT = 900_000                  # letters a month. Google's free amount is 1,000,000
 
 # Brain
