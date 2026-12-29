@@ -384,3 +384,38 @@ def test_hearing_test_plays_back_and_reports(capsys):
     hearing_test(Mic(), Listener(), Words(), Speaker(), ["Rocky"], tries=1)
     out = capsys.readouterr().out
     assert "very quiet" in out and "(Groq): what time is it" in out and played == [1600]
+
+
+def test_talking_over_it_stops_it(rocky):
+    import numpy as np
+    r = rocky
+    r.wake_up(greet=False)
+
+    playing = threading.Event()
+
+    class Mic:
+        def open(self): pass
+        def close(self): pass
+        def clear(self): raise AssertionError("that would throw your words away")
+        def read(self): return np.zeros(1600, np.float32)
+
+    class Ears:
+        def reset(self): pass
+        def played(self, block): pass
+        def heard(self, block): return playing.is_set()     # you start once it's talking
+        def audio(self): return np.ones(800, np.float32)
+
+    class Speaker:
+        tap = None
+        def play(self, sound, rate, volume, stop, mouth=True):
+            playing.set()
+            return not stop.wait(2)
+
+    class Voice:
+        pace = 1
+        def make(self, text, keep=False): return np.zeros(100, np.float32), 16000
+
+    r.mic, r.interrupter, r.speaker, r.voice = Mic(), Ears(), Speaker(), Voice()
+    said_ = r.speak([Reply("A very long answer about the sky.", "curious", 0.5), Reply("And there is even more.", "curious", 0.5)])
+    assert len(said_) == 1 and r.cut_in is not None and r.speaker.tap is None and not r.watching
+    assert r._own_words("a very long answer") and not r._own_words("stop please now") and not r._own_words("stop")

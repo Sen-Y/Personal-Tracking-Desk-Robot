@@ -34,6 +34,13 @@ WHISPER = 0.45
 AFTER_SPEAKING = 0.3                    # keep ignoring the mic while the room goes quiet
 
 
+# Talking over it
+INTERRUPT = True                        # False: only the head or Enter stops it
+INTERRUPT_AFTER = 0.2                   # seconds you have to keep talking before it stops
+INTERRUPT_SURE = 0.4                    # how sure it must be that it's speech, 0 to 1
+INTERRUPT_LOUD = 0.01                   # quieter than this is ignored
+
+
 # The control on its head
 HEAD = "touch"                          # "touch", "button", or "" for none
 HEAD_PIN = 26
