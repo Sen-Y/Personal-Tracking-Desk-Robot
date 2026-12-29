@@ -223,6 +223,49 @@ def test_background_sound(rocky):
     assert rocky.player is None and rocky.background is None
 
 
+def test_head_button(rocky):
+    from rocky_voice.button import HeadButton
+    pin = SimpleNamespace()
+    HeadButton(rocky, pin)
+
+    def tap():
+        pin.when_released()
+        rocky.tick()
+
+    def hold():
+        pin.when_held()
+        pin.when_released()
+        rocky.tick()
+    tap()
+    assert rocky.state == AWAKE
+    hold()
+    assert rocky.state == MIC_OFF
+    tap()
+    assert rocky.state == MIC_OFF                   # only a hold turns the microphone on
+    hold()
+    assert rocky.state == AWAKE
+    rocky.go_to_sleep()
+    hold()
+    assert rocky.state == MIC_OFF
+
+
+def test_quiet_time(rocky, monkeypatch):
+    monkeypatch.setattr(config, "QUIET_LOOK", 0)
+    rocky.wake_up()
+    assert "quiet for 1 hour" in said(rocky, "Be quiet for an hour")[0]
+    assert said(rocky, "What time is it?") == [] and said(rocky, "How are you?") == [] and said(rocky, "Flip a coin") == []
+    assert "coin" in rocky.face.shown
+    said(rocky, "Set a timer for ten minutes")
+    rocky.clock.now += 601
+    rocky.tick()
+    assert rocky.speaker.played == ["timer_done", "Your timer is done!"]
+    said(rocky, "Be quiet")                         # just means stop talking
+    assert said(rocky, "You can talk again") == ["I can talk again."]
+    said(rocky, "Quiet mode")
+    rocky.clock.now += 3601
+    assert said(rocky, "What time is it?") == ["It's 3:04 PM."]
+
+
 def test_alarm_rings_until_pressed(rocky):
     rings = [True]
     rocky.face.ringing, rocky.face.stop_alarm = lambda: rings[0], lambda: rings.__setitem__(0, False)

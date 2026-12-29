@@ -13,6 +13,7 @@ import threading
 
 from . import config, download
 from .brain import Brain
+from .button import connect
 from .face import NoFace, RealFace
 from .reply import Reply
 from .robot import ASLEEP, AWAKE, Robot, power_off
@@ -103,6 +104,7 @@ def main():
         from .ears import Listener, Mic, Wake, Words
         robot = Robot(*parts, Voice(usage), Speaker(face), face, Mic(), Wake(memory.names), Listener(), Words(lambda: memory.names), effects=effects)
         print(f"Asleep. Say \"wake up {memory['name']}\". Enter wakes or interrupts, m is the mic, q quits.")
+        head = connect(robot)               # kept, or it stops working
         threading.Thread(target=keys, args=(robot,), daemon=True).start()
         try:
             if options.face:

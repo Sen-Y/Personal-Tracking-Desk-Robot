@@ -13,6 +13,7 @@ ROBOTIC = 0                             # 0 natural, 1 full robot. Or say "sound
 # Little noises around its words. Sounds you ask for, games and timers always play.
 CHIRP_FROM = 0.8                        # only feelings at least this strong get a noise
 CHIRP_GAP = 90                          # and at most one in this many seconds
+QUIET_LOOK = 1.5                        # in quiet time, how long each answer's face stays up
 THINKING_AFTER = 1.5                    # seconds before the quiet thinking sound starts
 GOOGLE_LIMIT = 900_000                  # letters a month. Google's free amount is 1,000,000
 
@@ -28,6 +29,12 @@ WAKE_BOOST = 2.0
 END_OF_SPEECH = 0.6                     # seconds of quiet that mean you've finished
 SLEEP_AFTER = 10 * 60                   # seconds without you
 AFTER_SPEAKING = 0.3                    # keep ignoring the mic while the room goes quiet
+
+
+# The control on its head
+HEAD = "touch"                          # "touch", "button", or "" for none
+HEAD_PIN = 26
+HOLD = 1.0                              # seconds to hold for the microphone switch
 
 
 def load_keys():

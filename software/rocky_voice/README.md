@@ -24,6 +24,10 @@ python -m rocky_voice --say "Hello" # just try the voice
 
 Say "wake up Rocky" or "hey Rocky". Enter wakes or interrupts it, `m` then Enter switches the microphone, `q` then Enter quits. It can't be interrupted by voice, because it ignores the microphone while it talks so it never answers itself.
 
+## The control on its head
+
+One spot on top of the head: a touch sensor (the plan) or a push button. **Tap** to wake, interrupt or stop the alarm. **Hold for a second** to switch the microphone off or on. A tap never switches the microphone back on. Wiring is at the top of `button.py`, and the choice is `HEAD` in `config.py`.
+
 ## What needs the internet
 
 | Works offline | Needs internet |
@@ -52,6 +56,7 @@ Names, memories, usage counts and sounds are in the same private place. Ask "wha
 - "Your new nickname is Sparky", "change your name to Pebbles", "my name is ..."
 - "Remember that ...", "think harder about that"
 - "Sound more robotic", "sound less robotic", "use your normal voice"
+- "Be quiet for an hour" (still listens and shows faces; alarms and timers still sound), "you can talk again"
 - "Go to sleep", "mic off", "shut down" (only switches off a real Pi)
 
 ## Sound effects
