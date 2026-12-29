@@ -217,6 +217,23 @@ def test_ears_close_but_eyes_stay_open_while_you_are_there(make, monkeypatch):
     assert r.talker.state == ASLEEP
 
 
+def test_quiet_time_and_the_microphone_switch(make, monkeypatch):
+    monkeypatch.setattr(config, "AFTER_SPEAKING", 0)
+    monkeypatch.setattr(config, "QUIET_LOOK", 0)
+    ears, spoken = Ears(), []
+    r = make(voice=dict(voice=type("V", (), {"make": lambda self, text, keep=False: (spoken.append(text), (None, 0))[1]})(), speaker=Silent(None), mic=ears, listener=ears))
+    r.say("be quiet for an hour")
+    r.tell(Notice("message", dict(sender="Sam"), "New email from Sam."))
+    r.tell(Notice("reminder", dict(text="Stretch", when="now"), "Reminder: Stretch.", 20, "excited", False, True))
+    wait(r, 60)
+    assert "Reminder: Stretch." in spoken and "New email from Sam." not in spoken and "New email from Sam." in said(r)
+    r.do("press", "m")
+    wait(r, 1)
+    r.do("press", "")
+    wait(r, 1)
+    assert r.report()["ears"] == "Microphone off"
+
+
 def test_page_button_stops_the_alarm(make):
     r = make()
     r.face.ring()
@@ -230,15 +247,3 @@ def test_autostart_file():
     from rocky.autostart import service
     text = service("/usr/bin/python3", "/home/me/my robot", ["--voice"])
     assert 'WorkingDirectory=/home/me/my robot\n' in text and '"/usr/bin/python3" "-u" "-m" "rocky" "--quiet" "--voice"' in text
-
-
-def test_quiet_time_still_lets_timers_speak(make, monkeypatch):
-    monkeypatch.setattr(config, "QUIET_LOOK", 0)
-    r = make()
-    r.say("be quiet for an hour")
-    assert r.talker.quiet()
-    r.say("set a timer for one minute")
-    wait(r, 62)
-    assert said(r)[-1] == "Your timer is done!"
-    r.say("you can talk again")
-    assert not r.talker.quiet()

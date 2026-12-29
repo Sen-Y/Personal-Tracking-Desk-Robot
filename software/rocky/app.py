@@ -95,7 +95,7 @@ class Rocky:
                                                 notice.seconds, notice.feeling, notice.private), now))
                 break
         if chosen:
-            self.talker.announce(say, chosen.feeling)
+            self.talker.announce(say, chosen.feeling, chosen.urgent)     # reminders you set are said even in quiet time
 
     def _doze(self, here, now):
         """Fall asleep after a while alone. Seeing you ends it, unless you or the clock said to sleep."""
@@ -188,11 +188,11 @@ class Rocky:
     # --- running ------------------------------------------------------------------------------
     def start(self):
         self._running = True
+        self._head = connect(self.talker)           # the touch spot, on a Pi. Kept, or it stops working
         self.news.run(self.tell, lambda: self._running)
         self._threads = [threading.Thread(target=job, daemon=True) for job in (self._loop, self._talk)]
         for thread in self._threads:
             thread.start()
-        self.head = connect(self.talker) if self.talker.aloud else None     # kept, or it stops working
 
     def _talk(self):
         talker = self.talker

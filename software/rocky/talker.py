@@ -64,18 +64,23 @@ class Talker(Robot):
     def typed(self, text):
         self.inbox.put_nowait(text)
 
-    def announce(self, words, feeling):
-        """Say something nobody asked for, while its card stays on the screen."""
-        self.news.put((words, feeling))
+    def announce(self, words, feeling, loud=False):
+        """Say something while its card stays on the screen. Only `loud` ones are said during quiet time."""
+        self.news.put((words, feeling, loud))
 
     def press(self, key):
         if key == "" and not self.aloud and self.face.ringing():
             self.face.stop_alarm()
             return
+        if key == "m" and not self.aloud:
+            return
+        if key == "" and self.state == MIC_OFF and not self.face.ringing():
+            return                      # only the microphone switch may turn it back on
         super().press(key)
 
     # --- talking ----------------------------------------------------------------------
     def speak(self, replies, keep=False, thinking=False, loud=False):
+        read = not self.aloud or (self.quiet() and not loud)        # you read it instead of hearing it
         said = super().speak(replies, keep, thinking, loud)
         words = " ".join(r.say for r in said if r.say)
         if words:
@@ -86,7 +91,7 @@ class Talker(Robot):
             with self.face.lock:
                 self.rocky.mind.said(said[0].emotion, said[0].intensity)
             pause = 5 if said[-1].screen else 1.5
-            self.face.linger(pause if self.aloud else max(pause, 3, len(words) / 14))
+            self.face.linger(max(pause, 3, len(words) / 14) if read else pause)
         else:
             self.face.rest()
         return said
@@ -144,10 +149,10 @@ class Talker(Robot):
     def _say_news(self):
         if self.news.empty() or self.face.ringing():
             return
-        words, feeling = self.news.get()
+        words, feeling, loud = self.news.get()
         self.face.held = True
         try:
-            self.speak([Reply(words, feeling, 0.5)])
+            self.speak([Reply(words, feeling, 0.5)], loud=loud)
         finally:
             self.face.held = False
 

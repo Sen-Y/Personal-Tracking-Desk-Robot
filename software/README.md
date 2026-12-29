@@ -30,6 +30,8 @@ Set up the [camera and servos](#following-you) first.
 
 Many guides put BL on GPIO 18, but the speaker amp needs that pin. Check the labels on your own screen, and have someone who knows electronics check the wiring before powering it. If the picture is upside down, add `--upside-down`. If it has specks, lower `SPEED` in `rocky_track/screen.py`.
 
+**Touch spot on its head.** One TTP223 touch sensor module and three thin wires up the neck: power to 3.3 V (never 5 V), ground to ground, signal to GPIO 26 (pin 37). Tap to wake it, interrupt it or stop the alarm. Hold for a second to switch the microphone off or on. A push button works too: see `rocky_voice/button.py`.
+
 **Start by itself** when the Pi gets power. Run it once by hand first, then:
 
 ```
