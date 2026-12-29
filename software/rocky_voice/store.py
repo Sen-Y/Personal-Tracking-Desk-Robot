@@ -38,7 +38,7 @@ class Memory:
     def __init__(self, file):
         self.file = file
         self.data = {"name": "Rocky", "nicknames": [], "you": "", "facts": [], "volume": 70, "robotic": config.ROBOTIC,
-                     "pace": 1.0, "whisper": False, "talk": "normal", "style": "", "guest": False, "night_sound": "rain",
+                     "pace": 1.0, "whisper": False, "talk": "normal", "style": "", "guest": False, "night_sound": "rain", "light": 1.0, "born": 0,
                      **{k: type(v)() for k, v in PRIVATE.items()}, **read(file, {})}
 
     def save(self):

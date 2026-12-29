@@ -250,3 +250,58 @@ def test_old_weather_when_offline(skills, tmp_path):
     assert "2 hours ago" in skills.ask("what's the weather") and "Tomorrow: rain" in skills.ask("will it rain tomorrow")
     with pytest.raises(NotReady):
         skills.weather.now()
+
+
+@pytest.mark.parametrize("text, answer", [
+    ("Don't let me forget to call mom at six", "today at 6 PM: call mom"), ("set a reminder for 5 pm to feed the dog", "5 PM: feed the dog"), ("We need more milk", "Added milk"),
+    ("how tall is 180 centimeters in feet", "5 feet 11 inches"), ("What's a third of 90?", "30."), ("What day is it tomorrow?", "Thursday, January 3"), ("roll a d20", "You rolled"),
+    ("got any jokes?", "?"), ("can you hear me", "I'm here"), ("I'm bored", "Let's play"), ("set volume to max", "100"), ("set an alarm for seven thirty tomorrow morning", "7:30 AM"),
+    ("is it a leap year", "No, 2030")])
+def test_other_ways_to_say_it(skills, text, answer):
+    assert answer in skills.ask(text)
+
+
+@pytest.mark.parametrize("text", ["We need more time", "I need to get to work", "Don't forget who you are", "What did you do yesterday?", "Undo the last ten years"])
+def test_similar_but_different(skills, text):
+    assert skills.answer(text) is None
+
+
+def test_undo(skills):
+    skills.ask("add milk to my shopping list")
+    skills.ask("remind me to run at 5")
+    skills.ask("undo that")
+    assert skills.lists.reminders == [] and skills.memory["lists"] == {"shopping": ["milk"]}
+    assert "nothing to undo" in skills.ask("And do that.")            # how it's sometimes heard
+    skills.ask("remember that I like tea")
+    skills.ask("forget that I like tea")
+    skills.ask("undo that")
+    assert skills.memory["facts"] == []                         # forgetting is for good
+
+
+def test_timer_changes(skills):
+    skills.ask("set a timer for ten minutes")
+    assert "15 minutes left" in skills.ask("add five minutes to the timer") and len(skills.timers) == 1
+    skills.ask("pause the timer")
+    skills.clock.now = 5000
+    assert skills.due() == [] and "15 minutes left" in skills.ask("resume the timer")
+    skills.clock.now += 900
+    assert len(skills.due()) == 1
+
+
+def test_weekly(skills):
+    assert "every Monday and Thursday at 5 PM" in skills.ask("remind me every monday and thursday at 5 to go to the gym")
+    assert "every weekday at 8 AM" in skills.ask("remind me every weekday at 8 to pack lunch")
+    skills.nudges_due()
+    found = []
+    for hour in range(8 * 24):
+        skills.clock.now = hour * 3600
+        found += [(f"{skills.wall():%a %H}", r.say[8:14]) for r in skills.nudges_due()]
+    assert [f for f in found if "go to" in f[1]] == [("Thu 17", "go to "), ("Mon 17", "go to ")]
+    assert len([f for f in found if "pack" in f[1]]) == 6
+
+
+def test_age(skills):
+    for date_ in ("June 21st, 1995", "June twenty first, nineteen ninety-five", "the twenty first of June 1995"):
+        assert "June 21, 1995. You're 34" in skills.ask("I was born on " + date_)
+    skills.clock.now = 171 * 86400
+    assert "35" in skills.ask("how old am I")

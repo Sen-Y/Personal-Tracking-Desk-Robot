@@ -28,6 +28,37 @@ def _value(words):
     return f"{total + part}.{digits}" if digits else str(total + part)
 
 
+# Other ways to say the same thing, turned into the way the skills know.
+_THING = r"((?!time|space|help|money|people|to )\w+(?: \w+){0,2})"
+OTHER_WAYS = [(re.compile(a, re.I), b) for a, b in (
+    (r"^(?:don't let me forget|don't forget|i need to remember|help me remember|i have to remember|i mustn't forget|i can't forget) to (?=.)", "remind me to "),
+    (r"^(?:set|make|create|add) (?:a |me a )?reminder (?:for|at) (?=\d|noon|midnight|half|quarter|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b)", "remind me at "),
+    (r"^(?:set|make|create|add) (?:a |me a )?reminder (?:for |on )?", "remind me "),
+    (r"^(?:i|we) need to (?:buy|get|pick up) (?:some |more )?" + _THING + "$", r"add \1 to my shopping list"),
+    (r"^we(?:'re| are) (?:almost |all )?out of " + _THING + "$", r"add \1 to my shopping list"),
+    (r"^we need (?:some|more) " + _THING + "$", r"add \1 to my shopping list"),
+    (r"\bgrocer(?:y|ies) list\b", "shopping list"),
+    (r"^(?:do you know|have you got|got|do you have) any (joke|riddle|fun fact|fact)s$", r"tell me a \1"),
+    (r"^(?:put on|start playing|turn on) (?:some |the )?(.+?) (?:sounds?|noises?)$", r"play \1 sounds"),
+    (r"^(?:stop playing|stop that|turn (?:it|that) off|enough)$", "stop"),
+    (r"^(?:night[ -]night|nighty[ -]night|sweet dreams|sleep well)$", "good night"),
+    (r"^(?:turn|make) (?:the |your )?(?:screen |brightness )(up|brighter)$", "brighten the screen"),
+    (r"^(?:turn|make) (?:the |your )?(?:screen |brightness )(down|dimmer|darker)$", "dim the screen"),
+    (r"^how (?:tall|long|heavy|far|hot|cold|much) is ((?:\d|an? )\S*(?: \S+){1,3} in \S+)$", r"what's \1"),
+    (r"^(?:cancel|forget (?:about )?it)$", "never mind"),
+    (r"^mute$", "mute yourself"),
+    (r"^(?:shut up|hush|zip it|silence)$", "quiet"),
+)]
+
+
+def reworded(text):
+    text = text.strip().rstrip(".!?")
+    text = re.sub(r"^(?:(?:please|okay|ok|hey|um|uh|well|so|can you|could you|will you|would you),? )+", "", text.replace("\u2019", "'"), flags=re.I)
+    for way, plain in OTHER_WAYS:
+        text = way.sub(plain, text)
+    return text
+
+
 def digits(text):
     """ "twenty five point five" becomes "25.5"."""
     text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
@@ -72,7 +103,7 @@ def maths(text):
         return float(off[2]) * (1 - float(off[1]) / 100)
     if root := re.fullmatch(rf"(?:the )?(square|cube) root of {n}", text):
         return round(math.pow(float(root[2]), 1 / 2 if root[1] == "square" else 1 / 3), 10)
-    for words, sign in ((r"\bhalf of\b", "0.5*"), (r"\b(a )?quarter of\b", "0.25*"), (r"\btwice\b|\bdouble\b", "2*"), (r"(?: ?%| percent) of\b", "/100*"), (r"\bplus\b|\band\b", "+"), (r"\bminus\b|\btake away\b", "-"),
+    for words, sign in ((r"\bhalf of\b", "0.5*"), (r"\b(a )?third of\b", "1/3*"), (r"\b(a )?quarter of\b", "0.25*"), (r"\btwice\b|\bdouble\b", "2*"), (r"(?: ?%| percent) of\b", "/100*"), (r"\bplus\b|\band\b", "+"), (r"\bminus\b|\btake away\b", "-"),
                         (r"\b(multiplied by|times|x)\b|×", "*"), (r"\b(divided by|over)\b|÷", "/"), (r"\bto the power of\b|\^", "**"),
                         (r"\bsquared\b", "**2"), (r"\bcubed\b", "**3"), (r"\bnegative\b", "-")):
         text = re.sub(words, sign, text)
@@ -195,7 +226,7 @@ def _thanksgiving(year):
 
 
 SPECIAL = {"christmas eve": (12, 24), "christmas": (12, 25), "halloween": (10, 31), "new year's eve": (12, 31), "new years eve": (12, 31), "new year's": (1, 1), "new years": (1, 1), "new year": (1, 1),
-           "valentine's": (2, 14), "valentines": (2, 14), "st patrick's": (3, 17), "saint patrick's": (3, 17), "independence": (7, 4), "easter": easter, "thanksgiving": _thanksgiving}
+           "valentine's": (2, 14), "valentines": (2, 14), "st patrick's": (3, 17), "saint patrick's": (3, 17), "independence": (7, 4), "spring": (3, 20), "summer": (6, 21), "fall": (9, 22), "autumn": (9, 22), "winter": (12, 21), "easter": easter, "thanksgiving": _thanksgiving}
 
 
 def _next(today, make):
@@ -205,6 +236,15 @@ def _next(today, make):
                 return day
         except ValueError:
             pass
+
+
+def day_and_year(text, today):
+    """ "june twenty first, nineteen ninety five" as a date, or None."""
+    parts = text.replace(",", "").split()
+    for i in range(2, len(parts)):
+        year = digits(" ".join(parts[i:])).replace(" ", "")
+        if re.fullmatch(r"(19|20)\d\d", year) and (day := the_date(" ".join(parts[:i]) + " " + year, today)):
+            return day
 
 
 def the_date(text, today):

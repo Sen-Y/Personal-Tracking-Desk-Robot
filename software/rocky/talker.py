@@ -8,6 +8,7 @@ import time
 
 from rocky_voice.ears import without_name
 from rocky_voice.face import RealFace
+from rocky_voice.offline import HELP
 from rocky_voice.reply import Reply
 from rocky_voice.robot import ASLEEP, AWAKE, MIC_OFF, Robot
 from rocky_voice.voice import Silent
@@ -121,7 +122,7 @@ class Talker(Robot):
             super().hear(text)
 
     def _ask(self, text):
-        if self.noticed and not self.brain.ready() and not self.skills.chat(text):
+        if self.noticed and not self.brain.ready() and self.skills.chat(text) is not HELP:
             self.last_seen = self.clock()               # no Claude key, but the face has already reacted
         else:
             super()._ask(text)

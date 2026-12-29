@@ -1,5 +1,6 @@
 """Everything Rocky can do without Claude or the internet, beyond the basics in skills.py."""
 import re
+import socket
 from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher, get_close_matches
 from zoneinfo import ZoneInfo, available_timezones
@@ -132,6 +133,7 @@ class Offline:
     tells = False                       # say reminders itself. The whole program does that with a card
     body = None                         # body(f) runs f(face) safely
     game = None
+    last_fun = ""
     focus = watch = None
     running = False                     # carrying out a shortcut
 
@@ -204,6 +206,13 @@ class Offline:
 
     # --- fun ---
     def _fun(self, t, said):
+        if re.fullmatch(r"(tell me )?(another( one)?|one more|again another)|next( one)?", t) and self.last_fun:
+            t = self.last_fun
+        if reply := self._funny(t):
+            self.last_fun = t
+            return reply
+
+    def _funny(self, t):
         if re.fullmatch(r"(tell me |do you know |say )?(a|another|one more|some)? ?(joke|jokes|something funny)|make me laugh", t):
             setup, end = self._one(knowledge.rows(knowledge.JOKES))
             return [Reply(setup, "mischievous", 0.5, pause=0.7), Reply(end, "laughing", 0.6, after="rimshot")]
@@ -248,6 +257,9 @@ class Offline:
             return Reply("That number is too big for me.", "mind_blown", 0.6)
         if made := understand.convert(r):
             x, a, y, b = made
+            if b in ("foot", "feet", "ft") and 3 <= y < 9 and understand.UNITS[a][2] not in ("feet", "inches"):       # someone's height
+                inches = round(y * 12)
+                return Reply(f"About {inches // 12} feet {_count(inches % 12, 'inch', 'inches')}.".replace(" 0 inches", ""), "neutral", 0.4)
             named = lambda n, u: {"f": "degrees Fahrenheit", "c": "degrees Celsius", "k": "kelvin"}.get(understand.HEAT.get(u)) or _plural(understand.UNITS[u][2] if len(u) < 4 or "_" in u else u, n)
             return Reply(f"{say(x)} {named(x, a)} is {'' if abs(y * 100 - round(y * 100)) < 0.02 else 'about '}{say(y)} {named(y, b)}.", "neutral", 0.4)
         if place := re.fullmatch(r"(?:what's|what is|do you know|tell me) the capital(?: city)? of (?:the )?(.+)", r):
@@ -297,6 +309,19 @@ class Offline:
                 every = "birthday" in name or "anniversary" in name
                 m["dates"] = {**m["dates"], name: [day.month, day.day] if every else [day.month, day.day, day.year]}
                 return Reply(f"Got it, {_yours(name)} is {day_name(day, today)}.", "happy", 0.5)
+        if born := re.fullmatch(r"i was born (?:on )?(.+)", r):
+            day = understand.day_and_year(born[1], today)
+            if day and day < today:
+                m["dates"] = {**m["dates"], "my birthday": [day.month, day.day]}
+                m["born"] = day.year
+                return Reply(f"Got it, {day:%B} {day.day}, {day.year}. You're {_age(m, today)}.", "happy", 0.5)
+        if re.fullmatch(r"how old am i|what's my age", r):
+            if m["born"] and "my birthday" in m["dates"]:
+                return PRIVATE if m["guest"] else Reply(f"You're {_age(m, today)}.", "proud", 0.5)
+            return Reply("Say, I was born on, and then the date with the year.", "curious", 0.4)
+        if re.fullmatch(r"is (it|this|this year) a leap year( this year)?", r):
+            leap = today.year % 4 == 0 and (today.year % 100 != 0 or today.year % 400 == 0)
+            return Reply(f"{'Yes' if leap else 'No'}, {today.year} {'is' if leap else 'is not'} a leap year.", "neutral", 0.4)
         found = re.fullmatch(r"(?:how (?:long|many days|many sleeps|many weeks)(?: is it| are there| left)?(?: until| till| to| before)|when(?:'s| is)|countdown to) (?:the )?(.+)", r)
         if found:
             name = re.sub(r"\bnext ", "", found[1])
@@ -321,15 +346,17 @@ class Offline:
         if found := re.fullmatch(r"(?:take a note|make a note|note this|note to self|note(?: that)?|write (?:this )?down)[:,]?(?: that)? (.+)", r):
             if len(m["notes"]) >= 200:
                 return Reply("My notebook is full. Say, clear my notes.", "worried", 0.4)
-            words = _cased(found[1], said)
-            m["notes"] = [*m["notes"], [f"{self.wall():%Y-%m-%d %H:%M}", words[:300]]]
+            note = _cased(found[1], said)
+            m["notes"] = [*m["notes"], [f"{self.wall():%Y-%m-%d %H:%M}", note[:300]]]
             return Reply("Noted.", "happy", 0.4, sound="pencil")
         if re.fullmatch(r"(read|what are|show me|tell me)( me)? my (last )?notes?", t):
             if m["guest"]:
                 return PRIVATE
             some = m["notes"][-1:] if "last" in t or t.endswith("note") else m["notes"][-5:]
             return Reply(" ".join(_first(w.rstrip(".")) + "." for _, w in some) if some else "You have no notes.", "neutral", 0.4)
-        if re.fullmatch(r"(delete|remove|forget|scratch) (my |the |that )?last note", t) and m["notes"]:
+        if re.fullmatch(r"(delete|remove|forget|scratch) (my |the |that )?last note", t):
+            if not m["notes"]:
+                return Reply("You have no notes.", "neutral", 0.3)
             m["notes"] = m["notes"][:-1]
             return Reply("Deleted.", "neutral", 0.3)
         if re.fullmatch(r"(clear|delete|forget) (all )?(of )?my notes", t):
@@ -349,6 +376,13 @@ class Offline:
                 return Reply(f"You haven't told me where your {found[1]} went.", "sad", 0.4)
             return None
         # to-dos and other lists
+        if found := re.fullmatch(r"(?:did i (?:add|put)|is there|do i have|have i got|is|are) (.+?) (?:to|on|in) (?:my |the |our )(.*?) ?list", r):
+            if m["guest"]:
+                return PRIVATE
+            name = found[2] if re.sub(r"[ -]", "", found[2]) not in ("todo", "") else "to-do"
+            items = [x["text"] for x in self.lists.todos if not x["done"]] if name == "to-do" and self.lists else m["lists"].get(name, [])
+            there = any(words(found[1]) <= words(i) for i in items)
+            return Reply(f"Yes, it's on your {name} list." if there else f"No, it isn't on your {name} list.", "happy" if there else "neutral", 0.4)
         if found := re.fullmatch(r"(?:add|put) (.+?) (?:to|on|onto|in) (?:my |the |our )?(.*?) ?list", r):
             name = re.sub(r"[ -]", "", found[2])
             items = [i.strip() for i in re.split(r",\s*(?:and\s+)?" + (r"|\s+and\s+" if name not in ("todo", "") else ""), found[1]) if i.strip()]
@@ -389,6 +423,10 @@ class Offline:
     # --- reminders, habits and gentle nudges ---
     def _remind(self, t, said):
         r, m = self._raw(said), self.memory
+        if days := re.search(rf"\b(?:every|on|each) ((?:(?:week ?day|week ?end|{'|'.join(understand.DAYS)})s?(?:,? and |, )?)+)( morning| afternoon| evening| night)?s?\b", r):
+            plural = re.match(r"(every|each)\b", days[0]) or days[1].endswith("s")
+            if r.startswith("remind me") and plural:
+                return self._weekly(r[9:days.start()] + " " + r[days.end():], days[1], (days[2] or "").strip(), said)
         daily = re.fullmatch(r"remind me (?:to (.+?) )?(?:every ?(?:single )?(day|morning|afternoon|evening|night)|(daily))(?: at (.+?))?(?: to (.+))?", r)
         if daily and (daily[1] or daily[5]):
             text, part = daily[1] or daily[5], daily[2] or "day"
@@ -399,8 +437,8 @@ class Offline:
                 m["nudges"] = [n for n in m["nudges"] if n[0] != text][-9:] + [[text, f"{hour:02}:{at[1]:02}"]]
                 self.nudged.pop(text, None)
                 return Reply(f"Okay, every day at {clock_name(datetime(2000, 1, 1, hour, at[1]))}, to {_yours(text)}.", "happy", 0.4)
-        if re.match(rf"remind me .*\bevery (week|month|year|weekday|{'|'.join(understand.DAYS)})", r):
-            return Reply("I can only repeat things every few minutes or hours, or every day.", "embarrassed", 0.4)
+        if re.match(r"remind me .*\bevery (week|month|year)", r):
+            return Reply("I can only repeat things every few minutes or hours, or on days of the week.", "embarrassed", 0.4)
         every = re.fullmatch(r"remind me (?:to (.+?) )?every (.+?)(?: to (.+))?", r)
         if every and (every[1] or every[3]):
             text, gap = every[1] or every[3], length(every[2] if re.search(r"\d|\ban?\b|half", every[2]) or every[2].split()[0] in SMALL_WORDS else "1 " + every[2])
@@ -477,12 +515,26 @@ class Offline:
             if done := match and self.lists.finish(match):
                 return Reply(f"Nice work. {_first(done)} is done.", "proud", 0.6, sound="todo_done")
 
+    def _weekly(self, rest, days, part, said):
+        found = re.search(r"\bat (.+?)(?= to |$)", rest)
+        at = found and (understand.the_time(f"{found[1]} in the {part}" if part in ("morning", "afternoon", "evening") else found[1]) or understand.the_time(found[1]))
+        text = _cased(re.sub(r"^\s*(to|about) |\s+$", "", re.sub(r"\s+", " ", rest[:found.start()] + rest[found.end():] if found else rest).strip()), said)
+        if not text or (found and not at):
+            return Reply("Say it like, remind me every Monday at six to take out the trash.", "curious", 0.4)
+        hour, minute, sure = at or ({"afternoon": 14, "evening": 19, "night": 21}.get(part, 9), 0, True)
+        hour += 12 * (not sure and hour < 7)
+        on = sorted({i for i, d in enumerate(understand.DAYS) if d in days} | ({0, 1, 2, 3, 4} if re.search("week ?day", days) else set()) | ({5, 6} if re.search("week ?end", days) else set()))
+        gap = f"{hour:02}:{minute:02} {''.join(map(str, on))}"
+        self.memory["nudges"] = [n for n in self.memory["nudges"] if n[0] != text][-9:] + [[text, gap]]
+        self.nudged.pop(text, None)
+        return Reply(f"Okay, every {_each(gap)}, to {_yours(text)}.", "happy", 0.4)
+
     def nudges_due(self, good_moment=True):
         """Regular ones. "Every hour" is skipped at a bad moment, "every day at nine" waits for a good one."""
         now, wall, out = self.clock(), self.wall(), []
         for text, gap in self.memory["nudges"]:
             if isinstance(gap, str):
-                day, ready = f"{wall:%Y-%m-%d}", f"{wall:%H:%M}" >= gap
+                day, ready = f"{wall:%Y-%m-%d}", f"{wall:%H:%M}" >= gap[:5] and str(wall.weekday()) in (gap[6:] or "0123456")
                 if self.nudged.setdefault(text, day if ready else "") == day or not ready or not good_moment:
                     continue
                 self.nudged[text] = day
@@ -507,6 +559,13 @@ class Offline:
             self.focus = dict(work=work, rest=300 if work >= 900 else 60, until=self.clock() + work, resting=False, rounds=0)
             return Reply(f"Okay, {spoken(work)} of focus. I'll be right here, being quiet.", "determined", 0.5, sound="focus_start",
                          screen=("focus", dict(label="FOCUS", seconds=work, total=work)))
+        if pause := re.fullmatch(r"(?:i'm |i am |let's |i want to |i need to |time to )?(?:going to )?(?:take|taking|have|having|need) a (?:short |quick |little )?break(?: for (.+))?|break time", t):
+            seconds = length(pause[1] or "") or 300
+            if self.focus:
+                self.focus.update(resting=True, rounds=self.focus["rounds"] + 1, until=self.clock() + seconds)
+            else:
+                self.timers.append([self.clock() + seconds, "break", seconds])
+            return Reply(f"Good idea. {spoken(seconds).capitalize()}. I'll tell you when it's over.", "happy", 0.5, sound="break_time", screen=("break_time", dict(message="Stretch!")))
         if not self.focus:
             return None
         if re.fullmatch(r"(stop|end|cancel|quit|finish)( the| my)? ?(focus(ing)?|pomodoro|study(ing)?|work(ing)?|session|deep work)( session| time| mode)?|i'm done (working|studying|focusing)", t):
@@ -530,7 +589,7 @@ class Offline:
         return [Reply("Break's over. Back to it, or say, stop focusing.", "determined", 0.5, sound="focus_start", screen=("focus", dict(label="FOCUS", seconds=f["work"], total=f["work"])))]
 
     def _stopwatch(self, t, said):
-        if re.fullmatch(r"(start|begin|reset|restart) (a |the |my )?stop ?watch", t):
+        if re.fullmatch(r"((start|begin|reset|restart) (a |the |my )?)?stop ?watch", t):
             self.watch = [self.clock(), 0]
             return Reply("Go!", "excited", 0.5, sound="countdown_go")
         if self.watch:
@@ -548,9 +607,11 @@ class Offline:
     def _alarm(self, t, said):
         r = self._raw(said)
         found = re.fullmatch(r"(?:set |make |change |move )?(?:an? |the |my )?alarm (?:for |to |at )?(.+)|wake me(?: up)?(?: at| for)? (.+)", r)
-        time = found and understand.the_time(re.sub(r"^at |( tomorrow| every ?day| daily| each day| every morning)+$", "", found[1] or found[2]), morning=True)
+        time = found and understand.the_time(re.sub(r"^at |( tomorrow(?= morning)| tomorrow| every ?day| daily| each day| every morning)+$", "", found[1] or found[2]), morning=True)
         if found and not time and (seconds := length(found[1] or found[2])):
             return self._timer(f"set a wake up timer for {spoken(seconds)}", said)
+        if found and not time:              # "seven thirty tomorrow morning"
+            time = understand.the_time(re.sub(r"(?: tomorrow)?(?: in the)? (morning|afternoon|evening)$", r" in the \1", found[1] or found[2]))
         about = time or re.fullmatch(r"(cancel|delete|turn off|remove|stop)( the| my| all)? alarms?|(when|what time)('s| is) (my|the) alarm( set)?( for)?|what's my alarm|do i have an alarm( set)?|snooze( (it|the alarm))?", t)
         if not about:
             return None
@@ -590,6 +651,11 @@ class Offline:
             if a and b:
                 start = a[0] % 12 + 12 if not a[2] and 5 <= a[0] < 12 else 0 if not a[2] and a[0] == 12 else a[0]
                 change = dict(sleep_from=f"{start:02}:{a[1]:02}", sleep_to=f"{b[0]:02}:{b[1]:02}")
+        elif re.fullmatch(r"(turn |switch )?(the |your )?screen off|(turn|switch) off (the |your )?(screen|display)", t):
+            self.memory["light"] = light or 1.0
+            change = dict(brightness=0)
+        elif re.fullmatch(r"(turn |switch )?(the |your )?screen (back )?on|(turn|switch) on (the |your )?(screen|display)", t):
+            change = dict(brightness=self.memory["light"])
         elif re.fullmatch(r"(no|cancel your|turn off your|forget your) bedtime", t):
             change = dict(sleep_from="", sleep_to="")
         if change:
@@ -648,7 +714,7 @@ class Offline:
         return Reply(" ".join(parts), "sleepy", 0.6, do="goodnight", sound=sound, seconds=1800)
 
     def _sky(self, t, said):
-        if not self.weather or not re.fullmatch(r"(what's|what is|how's|how is|tell me)( the)? (weather|temperature|forecast)( like)?( (outside|today|tomorrow|right now|tonight))*|(will it|is it going to) (rain|snow)( today| tomorrow)?|do i need (an umbrella|a coat|a jacket)( today| tomorrow)?|how (hot|cold|warm) is it( outside| today)*", t):
+        if not self.weather or not re.fullmatch(r"(what's|what is|how's|how is|tell me)( the)? (weather|temperature|forecast)( like)?( (outside|today|tomorrow|right now|tonight))*|(will it|is it going to) (rain|snow)( today| tomorrow)?|is it (cold|hot|warm|raining|snowing|sunny|cloudy|windy)( outside| out)?( today)?|do i need (an umbrella|a coat|a jacket)( today| tomorrow)?|how (hot|cold|warm) is it( outside| today)*", t):
             return None
         from rocky_helpers.google import NotReady
         old = ""
@@ -698,6 +764,21 @@ class Offline:
                 return PRIVATE
             news = self.briefing()
             return Reply(news.say.removeprefix("Good morning. "), "happy", 0.5) if news else Reply("Nothing is planned, as far as I know.", "relieved", 0.4)
+        if re.fullmatch(r"(i'm |i am )?(so |really )?bored|(let's |can we |do you want to )?play (a |some )?games?( with me)?|(what|which) games (can|do) you (play|know|have)|entertain me", t):
+            some = self.rng.sample(["trivia", "guess my number", "tell me a riddle", "rock paper scissors", "memory game", "quiz me on maths", "would you rather"], 3)
+            return Reply(f"Let's play! Say, {', '.join(some[:2])} or {some[2]}.", "excited", 0.6)
+        if re.fullmatch(r"are you (there|listening|awake|up)|((can|do) you )?hear me|(hello )?anybody there|you there", t):
+            return Reply("I'm here.", "happy", 0.5)
+        if re.fullmatch(r"are you (online|connected|on the internet)|do (you|we) have (the )?(internet|wi-? ?fi)|is the (internet|wi-? ?fi) (working|on)", t):
+            on = _address()
+            return Reply("I'm on a network, but I can't promise it reaches the internet." if on else "No, I'm offline. I can still do most things.", "happy" if on else "worried", 0.4)
+        if re.fullmatch(r"(what's|what is|tell me) your (ip|network|web)( address)?( address)?", t):
+            on = _address()
+            return Reply(f"It's {on.replace('.', ' dot ')}." if on else "I'm not on a network right now.", "neutral", 0.4)
+        if about := re.fullmatch(r"(?:what's|what is|where's|where is|when's|when is|who's|who is|what did i (?:say|tell you) about|do you remember) ((?:my|the|our) .+)", t):
+            wanted = words(about[1])
+            if known := next((f for f in reversed(self.memory["facts"]) if wanted and wanted <= words(f)), ""):
+                return PRIVATE if self.memory["guest"] else Reply(f"You told me: {_yours(known)}.", "proud", 0.5)
         if re.fullmatch(r"(what (else )?can you do|help( me)?|what do you do|what can i (say|ask)( you)?|what are your (features|skills))", t):
             return Reply("Lots, even offline. Timers, alarms, reminders, lists, notes, focus time, maths, conversions, dates, sounds, stories, jokes and games. "
                          "Try, " + listed(self.rng.sample(["tell me a joke", "play trivia", "guess my number", "start a focus session", "add milk to my shopping list", "what's 15 percent of 80",
@@ -745,6 +826,25 @@ EXAMPLES = ("what time is it", "what day is it", "roll the dice", "flip a coin",
             "how are my habits", "play rain", "whisper", "breathing exercise", "memory game", "what's the weather")
 
 
+def _age(m, today):
+    month, day = m["dates"]["my birthday"][:2]
+    return today.year - m["born"] - ((today.month, today.day) < (month, day))
+
+
+def _address():
+    """This robot's address on the network, or "" when it isn't on one. Nothing is sent."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))
+            return s.getsockname()[0]
+    except OSError:
+        return ""
+
+
+def _count(n, one, many):
+    return f"{n} {one if n == 1 else many}"
+
+
 def _first(text):
     return text[:1].upper() + text[1:]
 
@@ -759,6 +859,9 @@ def _at(clock):
 
 
 def _each(gap):
+    if isinstance(gap, str) and gap[6:]:
+        days = {"01234": "weekday"}.get(gap[6:]) or listed(understand.DAYS[int(d)].capitalize() for d in gap[6:])
+        return f"{days} at {_at(gap[:5])}"
     return re.sub(r"^1 (\w+)$", r"\1", spoken(gap)) if not isinstance(gap, str) else "day at " + _at(gap)
 
 

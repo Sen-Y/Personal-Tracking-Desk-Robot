@@ -1,14 +1,20 @@
 """Things Rocky does by itself, free and offline. Anything it doesn't know goes to Claude."""
+import copy
 import random
 import re
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from . import sounds
 from .offline import PRIVATE, Offline
 from .reply import Reply
 from .store import PRIVATE as KEPT
-from .understand import CLOCKS, NUMBER, length, listed, number, spoken, words
+from .understand import CLOCKS, NUMBER, digits, length, listed, number, reworded, spoken, words
+
+
+def _about(seconds):
+    """Without fussing over a second or two."""
+    return spoken(round(seconds / 5) * 5 if seconds > 60 else seconds)
 
 
 class Skills(Offline):
@@ -16,7 +22,9 @@ class Skills(Offline):
         self.memory, self.clock, self.wall, self.rng = memory, clock, wall, rng or random.Random()
         self.effects = effects
         self.timers = []                # [when, label, length]
+        self.paused = []                # [seconds left, label, length]
         self.nudged = {}                # when each regular nudge last came
+        self.before = None              # how things were before the last change, for "undo that"
         self.unsure = None              # what to do if the next thing you say is "yes"
 
     # --- called by the robot --------------------------------------------------
@@ -28,6 +36,32 @@ class Skills(Offline):
 
     def answer(self, said):
         """A Reply, several of them, or None if this is one for Claude."""
+        now = self._everything()
+        if re.fullmatch(r"\W*(undo|(undo|and do|un do|on do) (that|it)|cancel that|take that back|i didn't mean that)\W*", said.lower()):
+            return self._undo()
+        reply = self._answer(reworded(said))
+        if getattr(reply, "do", "") == "wiped":
+            self.before = None              # forgetting is for good
+        elif self._everything() != now:
+            self.before = now
+        return reply
+
+    def _everything(self):
+        lists = (self.lists.todos, self.lists.reminders) if self.lists else ([], [])
+        return copy.deepcopy((self.memory.data, self.timers, *lists))
+
+    def _undo(self):
+        if not self.before:
+            return Reply("There's nothing to undo.", "confused", 0.4)
+        (memory, timers, todos, reminders), self.before = self.before, None
+        renamed = [memory["name"], *memory["nicknames"]] != self.memory.names
+        self.memory.data, self.timers = memory, [t for t in timers if t[0] > self.clock()]
+        self.memory.save()
+        if self.lists:
+            self.lists.put_back(todos, reminders)
+        return Reply("Okay, I undid that.", "relieved", 0.4, do="names" if renamed else "")
+
+    def _answer(self, said):
         text = re.sub(r"[^a-z0-9%' -]", " ", said.lower().replace("\u2019", "'"))
         text = re.sub(r"\s+", " ", text).strip()
         text = re.sub(r"^((please|okay|ok|hey|um|uh|well|so|can you|could you|will you|would you) )+", "", text)
@@ -74,7 +108,26 @@ class Skills(Offline):
         label = next((g for g in label.groups() if g), "") if label else ""
         if length(label) or label.split(" ")[-1].rstrip("s") in CLOCKS or label in ("new", "last"):
             label = ""
+        if more := re.fullmatch(r"(?:add|give me|put) (.+?) (?:more )?(?:to|on|onto) (?:the |my )?(?:[a-z]+ )?timer", t):
+            chosen = [x for x in self.timers if x[1] == label] or self.timers
+            if not chosen or not length(more[1]):
+                return Reply("There's no timer running.", "confused", 0.3)
+            last = chosen[-1]
+            last[0], last[2] = last[0] + length(more[1]), last[2] + length(more[1])
+            return Reply(f"Okay, {_about(last[0] - self.clock())} left.", "happy", 0.4)
+        if re.search(r"\b(pause|hold)\b", t):
+            if not self.timers:
+                return Reply("There's no timer running.", "confused", 0.3)
+            self.paused = [[x[0] - self.clock(), *x[1:]] for x in self.timers]
+            self.timers = []
+            return Reply("Paused. Say, resume the timer.", "neutral", 0.4)
+        if re.search(r"\b(resume|continue|unpause|carry on)\b", t) and self.paused:
+            self.timers, self.paused = self.timers + [[x[0] + self.clock(), *x[1:]] for x in self.paused], []
+            return Reply(f"Okay, {_about(self.timers[-1][0] - self.clock())} left.", "happy", 0.4)
         if re.search(r"\b(cancel|stop|delete|clear|remove|end)\b", t):
+            if self.paused and not self.timers:
+                self.paused = []
+                return Reply("Timer cancelled.", "neutral", 0.4)
             if not self.timers:
                 return Reply("There's no timer running.", "confused", 0.3)
             chosen = [x for x in self.timers if x[1] == label] if label else self.timers
@@ -104,6 +157,11 @@ class Skills(Offline):
         now = self.wall()
         if re.fullmatch(r"(what time is it|what's the time|what is the time|tell me the time|do you know what time it is|time is it)", t):
             return Reply(f"It's {now.hour % 12 or 12}:{now:%M %p}.", "neutral", 0.4)
+        if re.fullmatch(r"(what|what's|what is)( the)? (year|month)( is it| is this)?( now)?", t):
+            return Reply(f"It's {now:%Y}." if "year" in t else f"It's {now:%B}.", "neutral", 0.4)
+        if re.fullmatch(r"(what|what's|what is)( the)?( day| date)( is it| is)? (tomorrow|yesterday)('s date)?", t):
+            day = now + timedelta(1 if "tomorrow" in t else -1)
+            return Reply(f"{'Tomorrow is' if 'tomorrow' in t else 'Yesterday was'} {day:%A, %B} {day.day}.", "neutral", 0.4)
         if re.fullmatch(r"(what|what's|what is)( the)?( day| date)( is it| is today)?( today)?|what's today('s date)?|what is today('s date)?", t):
             return Reply(f"It's {now:%A, %B} {now.day}.", "neutral", 0.4)
 
@@ -132,6 +190,8 @@ class Skills(Offline):
         exact = re.fullmatch(rf"(?:set |turn |change )?(?:the |your )?volume (?:up |down )?(?:to |at )?({NUMBER})(?: ?%| percent)?", t)
         if exact:
             level = number(exact[1])
+        elif found := re.fullmatch(r"(?:set |turn )?(?:the |your )?volume (?:to |at |up to )?(?:the )?(max|maximum|full|half|min|minimum|lowest|low|medium|high)", t):
+            level = {"ma": 100, "fu": 100, "ha": 50, "mi": 10, "lo": 30, "me": 50, "hi": 85}[found[1][:2]] if found[1] != "lowest" else 10
         elif re.fullmatch(r"(turn (the |your )?volume up|(turn |crank )?(the |your )?volume up|turn (it|yourself) up|(speak |talk |be )?louder|speak up)( a (bit|little))?", t):
             level += 15
         elif re.fullmatch(r"((turn )?(the |your )?volume down|turn (it|yourself) down|(speak |talk |be )?(quieter|softer))( a (bit|little))?", t):
@@ -169,6 +229,13 @@ class Skills(Offline):
             total = f", {sum(rolls)} in total" if count > 1 else ""
             return Reply(f"You rolled {listed(map(str, rolls))}{total}.", "excited", 0.6,
                          screen=("dice", dict(roll=rolls[0])) if count == 1 else (), sound="dice" if count == 1 else "dice_many")
+        if sides := re.fullmatch(r"roll (?:a |an )?(?:d ?|dee )(\d+)|roll (?:a |an )?(\d+)[ -]sided (?:die|dice)", digits(t)):
+            sides = int(sides[1] or sides[2])
+            if 2 <= sides <= 1000:
+                roll = self.rng.randint(1, sides)
+                return Reply(f"You rolled {roll}{'!' if roll == sides else '.'}", "excited", 0.6, sound="dice")
+        if re.fullmatch(r"(give me a )?yes or no|(just )?(say )?yes or no", t):
+            return Reply(self.rng.choice(["Yes.", "No.", "Yes!", "No!"]), "mischievous", 0.5, sound="magic_ball")
         if re.fullmatch(r"(ask the |shake the )?(magic )?(8|eight) ball( .*)?|magic (8|eight) ball( .*)?", t):
             return Reply(self.rng.choice(["Yes, definitely.", "It looks good.", "Ask me again later.", "I wouldn't count on it.",
                                           "My circuits say no.", "Without a doubt."]), "mischievous", 0.5, sound="magic_ball")
@@ -260,7 +327,7 @@ class Skills(Offline):
         return Reply("Okay, I forgot that.", "neutral", 0.4, do="wiped")
 
     def _wipe(self):
-        self.memory.data.update(you="", facts=[], **{k: type(v)() for k, v in KEPT.items()})
+        self.memory.data.update(you="", facts=[], born=0, **{k: type(v)() for k, v in KEPT.items()})
         self.memory.save()
         if self.lists:
             self.lists.clear()

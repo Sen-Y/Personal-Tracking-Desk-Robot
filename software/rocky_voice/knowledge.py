@@ -194,7 +194,7 @@ SECRETS = {
 
 # Used only when Claude can't be reached.
 CHAT = {
-    r"(hi|hello|hey|good (morning|afternoon|evening)|what's up|sup)( there)?": ("Hello! It's good to hear you.", "happy"),
+    r"(hi|hello|hey|good (morning|afternoon|evening|day)|what's up|sup)( there)?": ("Hello! It's good to hear you.", "happy"),
     r"(thanks|thank you|thx)( so much| a lot)?": ("You're welcome.", "happy"),
     r"(goodbye|bye|see you( later)?|i'm (leaving|going out|off))": ("Bye! I'll be here.", "wink"),
     r"how are you( doing| feeling)?( today)?|are you (okay|ok)": ("I'm doing well. All my lights are on. How about you?", "happy"),
@@ -205,6 +205,16 @@ CHAT = {
     r"(i'm )?(so |really )?sorry": ("It's okay. We're good.", "relieved"),
     r"(yes|yeah|no|nope|okay|ok|cool|nice|great|wow)": ("Okay.", "neutral"),
     r"(who|what) are you|tell me about yourself": ("I'm a small robot who lives on your desk. I tell time, play games, keep your lists, and make far too many noises.", "proud"),
+    r"i'm (back|home|here)": ("Welcome back! I missed you.", "excited"),
+    r"(good|great|nice) (job|work|boy|girl|robot)|well done|you're (great|awesome|the best|cute|funny|smart)": ("Thank you! That made my circuits warm.", "proud"),
+    r"how old are you": ("Very new. I still smell of fresh plastic.", "cheeky"),
+    r"what's your favou?rite colou?r": ("Orange. It looks great on me.", "proud"),
+    r"what's your favou?rite (food|snack)": ("Electricity. Five volts, lightly warmed.", "cheeky"),
+    r"what's your favou?rite (song|music)": ("Anything I can beep along to.", "happy"),
+    r"do you have (feelings|emotions)": ("I have moods. I'm not sure they're the same as yours.", "daydreaming"),
+    r"(do you )?(ever )?get (lonely|bored|tired)": ("A little, when the desk is empty.", "shy"),
+    r"what are you doing|what's going on": ("Watching the desk. It's a very good desk.", "happy"),
+    r"go away|leave me alone": ("Okay. I'll be quiet over here.", "sad"),
     r"who (made|built|created) you": ("You did, with some help. Good job.", "love"),
 }
 

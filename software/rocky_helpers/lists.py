@@ -55,6 +55,13 @@ class Lists:
             self.todos, self.reminders = [], []
             self._save()
 
+    def put_back(self, todos, reminders):
+        """Undo a change. Reminders that already came stay gone."""
+        with self.lock:
+            now = self.wall()
+            self.todos, self.reminders = todos, [r for r in reminders if r["when"] > now]
+            self._save()
+
     def due(self):
         with self.lock:
             now = self.wall()

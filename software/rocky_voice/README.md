@@ -59,6 +59,9 @@ Names, memories, usage counts and sounds are in the same private place. Ask "wha
 - "Sound more robotic", "sound less robotic", "use your normal voice"
 - "Be quiet for an hour" (still listens and shows faces; alarms and timers still sound), "you can talk again"
 - "Remind me to call Sam tomorrow at four", "remind me to stretch every hour", "what are my reminders"
+- "Remind me every Monday at five to take out the trash", "don't let me forget to call Mom at six"
+- "Undo that" takes back the last change, except forgetting, which is for good
+- "Add five minutes to the timer", "pause the timer", "take a break", "I'm bored"
 - "Add milk to my shopping list", "what's on my to-do list", "note this: ...", "read my notes"
 - "I put my passport in the top drawer", "where's my passport?"
 - "My birthday is June 21st", "how long until my birthday?", "new habit reading", "I did reading"
