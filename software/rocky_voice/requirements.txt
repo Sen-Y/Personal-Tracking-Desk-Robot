@@ -1,0 +1,8 @@
+anthropic
+numpy
+piper-tts
+requests
+scipy
+sentencepiece
+sherpa-onnx
+sounddevice

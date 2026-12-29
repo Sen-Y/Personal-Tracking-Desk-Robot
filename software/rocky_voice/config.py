@@ -1,0 +1,47 @@
+"""Choices and keys. Everything private lives in ~/.config/rocky, outside the project."""
+import os
+from pathlib import Path
+
+HOME = Path(os.environ.get("ROCKY_HOME", Path.home() / ".config" / "rocky"))
+MODELS = Path(os.environ.get("ROCKY_MODELS", Path.home() / ".cache" / "rocky"))
+
+# Voice
+VOICE = "en-US-Chirp3-HD-Fenrir"        # any Google voice name works here
+PIPER_VOICE = "en_US-ryan-medium"       # offline backup
+ROBOTIC = 0.4                           # 0 natural, 1 full robot. Or say "sound more robotic"
+GOOGLE_LIMIT = 900_000                  # letters a month. Google's free amount is 1,000,000
+
+# Brain
+FAST = "claude-haiku-5-5"
+SMART = "claude-sonnet-5-6"             # only for "think harder"
+DAILY_QUESTIONS = 300                   # stops a stuck microphone from spending all day
+
+# Listening
+STT = "whisper-large-v3-turbo"
+WAKE_THRESHOLD = 0.1                    # higher means fewer false wakes, but more misses
+WAKE_BOOST = 2.0
+END_OF_SPEECH = 0.6                     # seconds of quiet that mean you've finished
+SLEEP_AFTER = 10 * 60                   # seconds without you
+AFTER_SPEAKING = 0.3                    # keep ignoring the mic while the room goes quiet
+
+
+def load_keys():
+    """Read KEY=value lines from the private keys file. Real environment variables win."""
+    file = HOME / "keys.env"
+    if file.exists():
+        for line in file.read_text().splitlines():
+            name, found, value = line.strip().partition("=")
+            if found and not name.startswith("#"):
+                os.environ.setdefault(name.strip(), value.strip().strip("\"'"))
+
+
+def key(name):
+    return os.environ.get(name, "")
+
+
+def on_pi():
+    """Only a real Pi may be switched off by voice, never the computer you're testing on."""
+    try:
+        return "Raspberry Pi" in Path("/proc/device-tree/model").read_text()
+    except OSError:
+        return False
