@@ -11,6 +11,7 @@ from robot_face.settings import Settings
 from .cameras import PretendRoom, open_camera
 from .head import Head
 from .monitor import Monitor
+from .screen import PiScreen
 from .servos import PiServos, PretendServos
 from .tracker import Tracker
 from .tuning import Tuning
@@ -23,6 +24,8 @@ def main(build=None, about=__doc__):
     options.add_argument("--pretend", action="store_true", help="a made-up room and person, with no camera or motors")
     options.add_argument("--camera", default="auto", help="auto, pi, or a webcam number such as 0")
     options.add_argument("--servos", action="store_true", help="use the real motors (they still start switched off)")
+    options.add_argument("--screen", action="store_true", help="show the face on Rocky's own screen")
+    options.add_argument("--upside-down", action="store_true", help="turn the picture on that screen around")
     options.add_argument("--share", action="store_true", help="let other devices on your network open the page with its link")
     options.add_argument("--port", type=int, default=8080)
     options.add_argument("--quiet", action="store_true", help="don't open the browser")
@@ -31,18 +34,23 @@ def main(build=None, about=__doc__):
         raise SystemExit("Choose --pretend or --servos, not both.")
 
     tuning = Tuning.load()
+    screen = None
     try:
+        screen = PiScreen(options.upside_down) if options.screen else None
         servos = PiServos() if options.servos else PretendServos(moves_camera=options.pretend)
         if options.pretend:
             camera = finder = PretendRoom(lambda: tuning.camera_view)
         else:
             camera, finder = open_camera(options.camera), FaceFinder()
     except (RuntimeError, OSError, ValueError) as problem:
+        if screen:
+            screen.close()
         raise SystemExit(f"Couldn't start. {problem}")
     head = Head(servos, tuning)
     if options.pretend:
         camera.pose = lambda: head.camera_at(time.monotonic() - tuning.camera_delay)
     tracker = Tracker(camera, finder, head, RobotFace(settings=Settings.load()), tuning)
+    tracker.screen = screen
     app = build(tracker) if build else None
     try:
         monitor = Monitor(tracker, "0.0.0.0" if options.share else "127.0.0.1", options.port, app)
