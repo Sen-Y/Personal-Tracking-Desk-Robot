@@ -123,6 +123,17 @@ def test_answer_is_spoken_a_sentence_at_a_time(rocky):
     assert rocky.claude.asked[0]["model"] == config.FAST
 
 
+def test_chirps_are_occasional(rocky):
+    assert "chirp_happy" in said(rocky, "How are you?")
+    assert "chirp_happy" not in said(rocky, "And now?")
+    assert "coin" in said(rocky, "Flip a coin")      # sounds with a purpose always play
+    rocky.clock.now += config.CHIRP_GAP
+    assert "chirp_happy" in said(rocky, "And now?")
+    rocky.clock.now += config.CHIRP_GAP
+    rocky.claude.pieces = ["[happy 0.6] Fine."]
+    assert "chirp_happy" not in said(rocky, "And now?")
+
+
 def test_think_harder(rocky):
     said(rocky, "Think harder about that")
     assert rocky.claude.asked == []
@@ -272,8 +283,9 @@ def test_robot_voice(rocky):
     for strength in (0.2, 0.4, 1):
         y = robotize(x, rate, strength)
         assert len(y) == len(x) and np.abs(y).max() < 1 and np.isfinite(y).all()
+    assert rocky.memory["robotic"] == 0
     said(rocky, "Sound a bit more robotic")
-    assert rocky.memory["robotic"] == 0.6
+    assert rocky.memory["robotic"] == 0.2
     said(rocky, "Use your normal voice")
     assert rocky.memory["robotic"] == 0 and rocky.claude.asked == []
 

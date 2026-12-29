@@ -23,7 +23,7 @@ class Robot:
         self.stop, self.running, self.presses = threading.Event(), threading.Event(), queue.Queue()
         self.running.set()
         self.shutdown = False
-        self.effects, self.feeling = effects, ""
+        self.effects, self.chirped = effects, -config.CHIRP_GAP
         self.background = None          # (sound name, when to end or 0)
         self.hush, self.player = threading.Event(), None
         self.took = {}                  # how long each step took last time
@@ -161,20 +161,19 @@ class Robot:
         """A quiet sound if the answer takes a moment, until it's ready."""
         class Ready:
             is_set = staticmethod(lambda: not ready.empty() or self.stop.is_set())
-        until = time.monotonic() + 0.4
+        until = time.monotonic() + config.THINKING_AFTER
         while time.monotonic() < until and not Ready.is_set():
             time.sleep(0.02)
-        while not Ready.is_set() and self.effect("thinking", 0.35, Ready):
+        while not Ready.is_set() and self.effect("thinking", 0.25, Ready):
             pass
 
     def _before(self, reply, first):
         """The sound that goes with a reply, if it has one."""
         if reply.sound and reply.do != "background":
             self.effect(reply.sound)
-        elif first and reply.intensity >= 0.7 and reply.emotion != self.feeling:
-            self.effect(FEELING.get(reply.emotion, ""), 0.6)
-        if first:
-            self.feeling = reply.emotion        # not the same noise twice in a row
+        elif first and reply.intensity >= config.CHIRP_FROM and self.clock() - self.chirped >= config.CHIRP_GAP:
+            if self.effect(FEELING.get(reply.emotion, ""), 0.4):
+                self.chirped = self.clock()
 
     def _fresh(self):
         for part, forget in ((self.mic, "clear"), (self.wake, "reset"), (self.listener, "reset")):
