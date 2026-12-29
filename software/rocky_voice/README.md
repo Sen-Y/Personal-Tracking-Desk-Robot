@@ -20,6 +20,7 @@ python -m rocky_voice --text        # type instead of talking
 python -m rocky_voice               # microphone and speaker
 python -m rocky_voice --face        # with the animated face
 python -m rocky_voice --say "Hello" # just try the voice
+python -m rocky_voice --hear       # hear what your microphone picks up
 ```
 
 Say "wake up Rocky" or "hey Rocky". Enter wakes or interrupts it, `m` then Enter switches the microphone, `q` then Enter quits. It can't be interrupted by voice, because it ignores the microphone while it talks so it never answers itself.

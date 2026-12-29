@@ -357,3 +357,30 @@ def test_real_face_from_two_threads(tmp_path, monkeypatch):
         face.voice(0.5)
     thread.join()
     assert problems == [] and face.ringing() is False
+
+
+def test_hearing_test_plays_back_and_reports(capsys):
+    import numpy as np
+
+    from rocky_voice.__main__ import hearing_test
+    played = []
+
+    class Mic:
+        def open(self): pass
+        def close(self): pass
+        def read(self): return np.full(1600, 0.01, np.float32)
+
+    class Listener:
+        def reset(self): pass
+        def heard(self, block): return block
+
+    class Words:
+        used = "Groq"
+        def read(self, clip): return "what time is it"
+
+    class Speaker:
+        def play(self, clip, *_): played.append(len(clip))
+
+    hearing_test(Mic(), Listener(), Words(), Speaker(), ["Rocky"], tries=1)
+    out = capsys.readouterr().out
+    assert "very quiet" in out and "(Groq): what time is it" in out and played == [1600]
