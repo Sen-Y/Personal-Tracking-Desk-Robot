@@ -87,7 +87,7 @@ class Wake:
         lines = [" ".join(self.pieces.encode(p, out_type=str)) + f" :{config.WAKE_BOOST} #{config.WAKE_THRESHOLD} @{p.replace(' ', '_')}" for p in phrases]
         config.HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
         file = config.HOME / "wake_phrases.txt"
-        file.write_text("\n".join(lines) + "\n")
+        file.write_text("\n".join(lines) + "\n", encoding="utf-8")     # Windows would otherwise refuse the ▁ marks
         part = "epoch-12-avg-2-chunk-16-left-64"
         self.spotter = sherpa_onnx.KeywordSpotter(
             tokens=str(self.folder / "tokens.txt"), encoder=str(self.folder / f"encoder-{part}.int8.onnx"),

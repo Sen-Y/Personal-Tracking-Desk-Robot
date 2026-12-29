@@ -44,7 +44,7 @@ def load_keys():
     """Read KEY=value lines from the private keys file. Real environment variables win."""
     file = HOME / "keys.env"
     if file.exists():
-        for line in file.read_text().splitlines():
+        for line in file.read_text(encoding="utf-8-sig").splitlines():     # Notepad may add a hidden mark
             name, found, value = line.strip().partition("=")
             if found and not name.startswith("#"):
                 os.environ.setdefault(name.strip(), value.strip().strip("\"'"))
