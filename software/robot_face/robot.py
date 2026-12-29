@@ -184,7 +184,7 @@ class RobotFace:
             if self.lively:
                 self._blink_at = now + (0.05 if self.rng.random() < 0.15 else self.rng.uniform(3, 7))
             return 0.0
-        return sin(3.1416 * since / 0.22) ** 0.7 if since > 0 else 0.0
+        return max(0.0, sin(3.1416 * since / 0.22)) ** 0.7 if since > 0 else 0.0
 
     def render(self):
         now = self.clock()

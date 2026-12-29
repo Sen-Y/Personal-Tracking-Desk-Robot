@@ -143,3 +143,11 @@ def test_games_survive_every_instant():
         for t in np.nextafter(np.arange(0, 12.01, 0.1), 0):
             c.clear()
             s.draw(c, abs(t), s.data)
+
+
+def test_a_frame_at_the_very_end_of_a_blink(rocky):
+    face, clock = rocky
+    face.lively = False
+    for since in (0, 0.2199, 0.219999, 0.22, 0.2201):
+        face._blink_at, clock.now = 0.0, since
+        face.render()

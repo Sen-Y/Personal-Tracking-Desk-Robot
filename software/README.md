@@ -64,10 +64,38 @@ Names it doesn't know show the neutral face, so a bad reply can't crash it.
 
 `PITCH` in `dots.py` is the dot size. It is 3 (a 2 px dot and a 1 px gap), because the drawn faces have finer detail than the 5 on the style sheet can show.
 
+# Following you
+
+Finds your face with the camera. The eyes move first, then the head turns after them. It all runs on the device: no pictures are saved or sent anywhere.
+
+## Try it on your computer
+
+```
+python -m rocky_track --pretend     # a made-up room and person, no camera needed
+python -m rocky_track               # your own webcam, with pretend motors
+```
+
+A page opens showing what Rocky sees: boxes around faces, which one it follows and how sure it is, its live face, a view from above, a log, and sliders for everything. Changes save themselves in `~/.config/rocky/tracking.json`. **STOP** (or Esc) switches the motors off.
+
+## On the Pi
+
+1. With a current Raspberry Pi OS (Trixie): `sudo apt install python3-picamera2 python3-opencv python3-pil python3-segno`
+2. Pan servo signal to GPIO 12 (pin 32), tilt servo signal to GPIO 13 (pin 33). Give the servos their own 5 V supply and join its ground to a Pi ground pin. Have someone who knows electronics check it before powering it.
+3. Add `dtoverlay=pwm-2chan,pin=12,func=4,pin2=13,func2=4` to `/boot/firmware/config.txt` and restart. GPIO 18, 19 and 21 stay free for the speaker amp. Turn the headphone jack off with `dtparam=audio=off`, because it can share the same hardware.
+4. `python3 -m rocky_track --servos --share`, then open the printed link on your computer. Without `--share` the page only opens on the Pi itself. Anyone on your network with the link can see the camera, so keep it private. It changes at every start.
+
+First run, **before fitting the horns**: press Follow me to turn it off, press Motors on, and the servos go to their middle. Press STOP, unplug the servo power, fit the horns straight ahead, then try small moves with the sliders. If one goes the wrong way, tick its "wrong way" box. Servos can't report where they are, so they always jump to the middle when switched on: keep fingers clear.
+
+Set "Camera's view" to match yours: about 54 for Camera Module 1, 62 for Module 2, 66 for Module 3 and 102 for Module 3 Wide.
+
+The face finder is [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet), under the MIT licence in `rocky_track/model/`.
+
+# For working on the code
+
 ## Tests and preview page
 
-`pip install pytest opencv-python-headless`, then `python -m pytest`. `python tools/export_preview.py` builds the preview page in `preview/`.
+`pip install pytest`, then `python -m pytest`. `python tools/export_preview.py` builds the preview page in `preview/`.
 
 ## Not done yet
 
-It has only run on a computer: not on a Pi, and not on the real screen. The screen's driver and the servos aren't connected. Roboto Condensed is included under the Apache 2.0 licence.
+It has only run on a computer: not on a Pi, with real servos, or on the real screen, whose driver isn't written yet. Roboto Condensed is included under the Apache 2.0 licence.
