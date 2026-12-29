@@ -155,10 +155,13 @@ class Words:
     def read(self, clip):
         if config.key("GROQ_API_KEY") and net.up("groq"):
             try:
-                return self._groq(clip)
+                text = self._groq(clip)
+                self.used = "Groq"
+                return text
             except (requests.RequestException, ValueError, KeyError) as e:
                 net.failed("groq")
                 print("Groq didn't answer, using the offline listener:", type(e).__name__)
+        self.used = "offline listener"
         return self._offline(clip)
 
     def _groq(self, clip):

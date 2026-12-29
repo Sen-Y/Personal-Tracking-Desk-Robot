@@ -81,11 +81,16 @@ class Speaker:
     """Plays sound, and tells the face how loud each moment is."""
     def __init__(self, face):
         self.face = face
+        self.tap = None                 # told what's being played, so the microphone can ignore it
 
     def play(self, sound, rate, volume, stop, mouth=True):
         """Returns False if it was interrupted."""
         import sounddevice
         sound, step = sound * (volume / 100) ** 1.5, rate // 20
+        tap = self.tap
+        if tap:
+            from scipy.signal import resample_poly
+            copy = resample_poly(sound, 16000, rate).astype(np.float32)
         with sounddevice.OutputStream(samplerate=rate, channels=1, dtype="float32") as out:
             for at in range(0, len(sound), step):
                 if stop.is_set():
@@ -95,6 +100,8 @@ class Speaker:
                 block = sound[at:at + step]
                 if mouth:
                     self.face.voice(min(1.0, float(np.sqrt((block ** 2).mean())) * 5))
+                if tap:
+                    tap(copy[at * 16000 // rate:(at + step) * 16000 // rate])
                 out.write(block.reshape(-1, 1).copy())
             time.sleep(out.latency)
         self.face.voice(0)

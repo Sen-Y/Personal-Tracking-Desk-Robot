@@ -30,6 +30,10 @@ class Robot:
         self.stop, self.running, self.presses = threading.Event(), threading.Event(), queue.Queue()
         self.running.set()
         self.shutdown = False
+        self.interrupter = None         # set up once the microphone is on
+        self.watching = False           # listening for you while it talks
+        self.cut_in = None              # what you said over it, waiting to be heard
+        self.was_cut = False
         self.effects, self.chirped = effects, -config.CHIRP_GAP
         self.voice_off = False          # quiet until told otherwise
         self.quiet_until = 0            # no voice or noises before this, except alarms and timers
@@ -53,14 +57,14 @@ class Robot:
         self.face.show("listening")
 
     def go_to_sleep(self):
-        self.state = ASLEEP
+        self.state, self.cut_in, self.was_cut = ASLEEP, None, False
         self.skills.game = None
         self.face.sleep()
         self.effect("sleep")
         self._fresh()
 
     def mic_off(self):
-        self.state = MIC_OFF
+        self.state, self.cut_in, self.was_cut = MIC_OFF, None, False
         if self.mic:
             self.mic.close()
         self.face.show("mic_off")
@@ -91,7 +95,7 @@ class Robot:
         if resume := bool(self.player):
             self._pause()
         self.speaker.play(*found, self.memory["volume"] if name in ("alarm", "timer_done") else self.volume() * volume, stop or self.stop)
-        if self.mic:
+        if self.mic and not self.watching and self.cut_in is None:
             self._fresh()
         if resume:
             self._resume()
@@ -155,6 +159,7 @@ class Robot:
         maker.start()
         if thinking:
             self._think_aloud(ready)
+        done, watcher = self._watch() if not silent else (None, None)
         while (item := ready.get()) is not None:
             reply, sound = item
             if self.stop.is_set():
@@ -176,16 +181,59 @@ class Robot:
             if reply.pause and not isinstance(self.speaker, Silent):
                 self.stop.wait(reply.pause)
         maker.join()
+        if watcher:
+            done.set()
+            watcher.join()
+            self.watching, self.speaker.tap = False, None
         self.asked_at = None
         if self.background:
             self._resume()
-        if self.mic and self.state != MIC_OFF:
-            time.sleep(config.AFTER_SPEAKING)
-        self._fresh()                   # throw away everything heard meanwhile: it was Rocky's own voice
+        if self.cut_in is not None:     # you talked over it: keep what's coming from the microphone
+            for part in (self.wake, self.listener):
+                if part:
+                    part.reset()
+        else:
+            if self.mic and self.state != MIC_OFF:
+                time.sleep(config.AFTER_SPEAKING)
+            self._fresh()               # throw away everything heard meanwhile: it was Rocky's own voice
         self.last_seen = self.clock()
         if any(r.say for r in said):
             self.last_said = said
         return said
+
+    def _watch(self):
+        """Listen for you while talking, and stop if you speak."""
+        if not (self.interrupter and self.mic and self.state == AWAKE):
+            return None, None
+        done = threading.Event()
+        self.interrupter.reset()
+        self.watching, self.speaker.tap = True, self.interrupter.played
+
+        def watch():
+            while not done.is_set() and not self.stop.is_set():
+                block = self.mic.read()
+                if block is not None and self.interrupter.heard(block):
+                    self.cut_in, self.was_cut = self.interrupter.audio(), True
+                    self.stop.set()
+
+        thread = threading.Thread(target=watch, daemon=True)
+        thread.start()
+        return done, thread
+
+    def _own_words(self, text):
+        """Did it just hear itself? Only worth asking straight after being cut off."""
+        heard = re.findall(r"[a-z']+", text.lower())
+        mine = set(re.findall(r"[a-z']+", " ".join(r.say for r in self.last_said).lower()))
+        return len(heard) >= 3 and sum(w in mine for w in heard) >= 0.8 * len(heard)
+
+    def _ready_to_be_interrupted(self):
+        if self.interrupter or not config.INTERRUPT or not hasattr(self.speaker, "tap"):
+            return
+        try:
+            from .interrupt import Interrupter
+            self.interrupter = Interrupter()
+        except Exception as e:          # it still works, you just can't talk over it
+            print("Talking over Rocky is off:", type(e).__name__, e)
 
     def _think_aloud(self, ready):
         """A quiet sound if the answer takes a moment, until it's ready."""
@@ -366,6 +414,7 @@ class Robot:
 
     def listen(self):
         """The main loop with a microphone."""
+        self._ready_to_be_interrupted()
         self.effect("boot")
         self.mic.open()
         self.face.sleep()
@@ -374,7 +423,7 @@ class Robot:
             if self.state == MIC_OFF:
                 time.sleep(0.05)
                 continue
-            block = self.mic.read()
+            block, self.cut_in = (self.cut_in, None) if self.cut_in is not None else (self.mic.read(), None)
             if block is None:
                 continue
             if self.state == ASLEEP:
@@ -388,6 +437,9 @@ class Robot:
                 continue
             self.asked_at = began = self.clock()
             text = self.words.read(clip)
+            cut, self.was_cut = self.was_cut, False
+            if cut and self._own_words(text):
+                text = ""
             self.took = {"words": self.clock() - began}
             if text:
                 print(f"You: {text}", flush=True)

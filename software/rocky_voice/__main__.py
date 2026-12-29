@@ -4,12 +4,14 @@
     python -m rocky_voice             microphone and speaker
     python -m rocky_voice --face      the same, with the animated face in a window
     python -m rocky_voice --check     see what's set up
+    python -m rocky_voice --hear      test the microphone: hear yourself, and see what was understood
 
 While it runs: Enter wakes or interrupts it, m then Enter switches the microphone, q then Enter quits.
 """
 import argparse
 import sys
 import threading
+import time
 from datetime import datetime
 
 from rocky_helpers.lists import Lists
@@ -45,6 +47,31 @@ def check():
 class NoSound:
     def make(self, text, keep=False):
         return None, 0
+
+
+def hearing_test(mic, listener, words, speaker, names, tries=3, wait=12):
+    """Plays back what the microphone picked up, and prints what was made of it. Nothing is saved."""
+    from .ears import RATE
+    for n in range(1, tries + 1):
+        mic.open()
+        listener.reset()
+        print(f"\n{n} of {tries}: say a sentence now.", flush=True)
+        clip, end = None, time.monotonic() + wait
+        while clip is None and time.monotonic() < end:
+            block = mic.read()
+            if block is not None:
+                clip = listener.heard(block)
+        mic.close()                         # or it would hear the playback
+        if clip is None:
+            print("I didn't hear any talking. Check which microphone Windows is using, and its level.")
+            continue
+        loud = float(abs(clip).max())
+        note = "very quiet: move closer or turn up the microphone" if loud < 0.05 else "distorted: turn the microphone down" if (abs(clip) > 0.99).mean() > 0.001 else "fine"
+        print(f"Loudness: {round(loud * 100)} out of 100 ({note})")
+        text = words.read(clip)
+        print(f"I understood ({words.used}): {text or '(nothing)'}")
+        print("Playing back what I heard...", flush=True)
+        speaker.play(clip, RATE, 100, threading.Event())
 
 
 def typed(robot):
@@ -85,10 +112,17 @@ def main():
     options.add_argument("--face", action="store_true")
     options.add_argument("--check", action="store_true")
     options.add_argument("--say", metavar="WORDS", help="just say something, to try the voice")
+    options.add_argument("--hear", action="store_true", help="test the microphone")
     options = options.parse_args()
     config.load_keys()
     if options.check:
         return check()
+    if options.hear:
+        if missing := [w for w in download.FILES if not download.folder(w).exists()]:
+            raise SystemExit(f"Missing models ({', '.join(missing)}). First run: python -m rocky_voice.download")
+        from .ears import Listener, Mic, Words
+        names = Memory(config.HOME / "memory.json").names
+        return hearing_test(Mic(), Listener(), Words(lambda: names), Speaker(NoFace()), names)
 
     memory, usage = Memory(config.HOME / "memory.json"), Usage(config.HOME / "usage.json")
     face = RealFace() if options.face and not options.text else NoFace()
