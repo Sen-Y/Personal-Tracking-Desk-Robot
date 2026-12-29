@@ -15,6 +15,7 @@ from rocky_helpers.news import News, Notice, clock_time
 from rocky_mind import Mind
 from rocky_voice import config
 from rocky_voice.brain import Brain
+from rocky_voice.button import connect
 from rocky_voice.skills import Skills
 from rocky_voice.store import Memory, Usage
 
@@ -94,7 +95,7 @@ class Rocky:
                                                 notice.seconds, notice.feeling, notice.private), now))
                 break
         if chosen:
-            self.talker.announce(say, chosen.feeling)
+            self.talker.announce(say, chosen.feeling, chosen.urgent)     # reminders you set are said even in quiet time
 
     def _doze(self, here, now):
         """Fall asleep after a while alone. Seeing you ends it, unless you or the clock said to sleep."""
@@ -187,6 +188,7 @@ class Rocky:
     # --- running ------------------------------------------------------------------------------
     def start(self):
         self._running = True
+        self._head = connect(self.talker)           # the touch spot, on a Pi. Kept, or it stops working
         self.news.run(self.tell, lambda: self._running)
         self._threads = [threading.Thread(target=job, daemon=True) for job in (self._loop, self._talk)]
         for thread in self._threads:

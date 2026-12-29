@@ -26,6 +26,7 @@ class Robot:
         self.running.set()
         self.shutdown = False
         self.effects, self.chirped = effects, -config.CHIRP_GAP
+        self.quiet_until = 0            # no voice or noises before this, except alarms and timers
         self.background = None          # (sound name, when to end or 0)
         self.hush, self.player = threading.Event(), None
         self.took = {}                  # how long each step took last time
@@ -78,7 +79,7 @@ class Robot:
     def effect(self, name, volume=0.7, stop=None):
         """Play one. Rocky ignores the microphone until it's over. False if it couldn't."""
         found = self.effects.get(name) if self.effects else None
-        if not found:
+        if not found or (self.quiet() and name not in ("alarm", "timer_done")):
             return False
         if resume := bool(self.player):
             self._pause()
@@ -88,6 +89,9 @@ class Robot:
         if resume:
             self._resume()
         return True
+
+    def quiet(self):
+        return self.clock() < self.quiet_until
 
     def _resume(self):
         """Start or carry on with the background sound."""
@@ -109,8 +113,9 @@ class Robot:
             self.player = None
 
     # --- talking ----------------------------------------------------------------
-    def speak(self, replies, keep=False, thinking=False):
+    def speak(self, replies, keep=False, thinking=False, loud=False):
         """Say each reply. The next one is made while this one plays. Returns what was said."""
+        silent = self.quiet() and not loud
         self._pause()
         self.stop.clear()
         ready, said = queue.Queue(maxsize=2), []
@@ -121,7 +126,7 @@ class Robot:
                 for reply in replies_:
                     if self.stop.is_set():
                         break
-                    sound = self.voice.make(reply.say, keep) if reply.say else None
+                    sound = self.voice.make(reply.say, keep) if reply.say and not silent else None
                     if sound and sound[1]:
                         sound = robotize(*sound, self.memory["robotic"]), sound[1]
                     ready.put((reply, sound))
@@ -149,6 +154,9 @@ class Robot:
                 if self.asked_at:
                     self.took["answer"], self.asked_at = self.clock() - self.asked_at, None
                 self.speaker.play(*sound, self.memory["volume"], self.stop)
+            elif silent and reply.say:
+                print(f"{self.memory['name']} (quietly): {reply.say}", flush=True)
+                self.stop.wait(config.QUIET_LOOK)
         maker.join()
         self.asked_at = None
         if self.background:
@@ -195,7 +203,11 @@ class Robot:
         if reply:
             if reply.do == "quiet":
                 self.background = None
+            if reply.do == "unhush":
+                self.quiet_until = 0
             self.speak([reply])
+            if reply.do == "hush":
+                self.quiet_until = self.clock() + reply.seconds
             if reply.do == "background":
                 self._pause()
                 self.background = (reply.sound, self.clock() + reply.seconds if reply.seconds else 0)
@@ -246,7 +258,7 @@ class Robot:
             self.background = None
         if done := self.skills.due():
             was = self.state
-            self.speak(done)
+            self.speak(done, loud=True)
             if was == ASLEEP:
                 self.face.sleep()
             elif was == MIC_OFF:

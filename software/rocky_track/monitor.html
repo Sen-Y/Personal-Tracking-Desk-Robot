@@ -9,7 +9,7 @@ header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:12px
 h1{font-size:26px;line-height:1.1;margin:0;color:#fff;flex:1 1 220px}
 h2{font-size:18px;margin:0 0 8px;color:#fff}
 button{font-family:inherit;font-size:16px;line-height:1.2;font-weight:700;min-height:44px;border:0;border-radius:10px;padding:8px 14px;background:var(--line);color:#fff;cursor:pointer}
-button[aria-pressed=true]{background:var(--cream);color:#0b1220}
+button:disabled{opacity:.45;cursor:default}button[aria-pressed=true]{background:var(--cream);color:#0b1220}
 #stop{background:var(--red);color:#0b1220;padding-inline:26px}
 button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 main{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);gap:16px;padding:16px;max-width:1500px;margin:auto}
@@ -99,7 +99,7 @@ function whole(s){
   for(const[n,label]of s.reactions){const b=document.createElement('button');b.textContent=label;b.onclick=()=>tell('feel',n);$('try').append(b)}
  }
  for(const n in bars)$('m-'+n).value=s.mood[n];
- $('ears').hidden=$('mic').hidden=!s.ears;$('ears').textContent=s.busy?'Thinking or talking':s.ears||'';$('buttons').hidden=!s.ears&&!s.ringing;$('wake').textContent=s.ringing?'Stop the alarm':'Wake or interrupt';
+ $('ears').hidden=$('mic').hidden=!s.ears;$('wake').disabled=s.ears==='Microphone off'&&!s.ringing;$('ears').textContent=s.busy?'Thinking or talking':s.ears||'';$('buttons').hidden=!s.ears&&!s.ringing;$('wake').textContent=s.ringing?'Stop the alarm':'Wake or interrupt';
  $('why').textContent=`Showing ${s.mood.face.replaceAll('_',' ')}. Last reaction: ${s.mood.why}.`;
  for(const n of['mode','alarm','brightness'])if(document.activeElement!==$(n))$(n).value=s.settings[n];
  $('bt').textContent=Math.round($('brightness').value*100)+'%';

@@ -1,4 +1,6 @@
 anthropic
+gpiozero; platform_machine == "aarch64"
+lgpio; platform_machine == "aarch64"
 numpy
 piper-tts
 requests

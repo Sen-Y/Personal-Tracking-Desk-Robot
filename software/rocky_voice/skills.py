@@ -87,6 +87,12 @@ class Skills:
             return Reply("Shutting down. Wait ten seconds before you unplug me.", "sleepy", 0.6, do="shutdown")
         if re.fullmatch(r"(mute yourself|stop listening|mic(rophone)? off|(turn|switch) (off )?(the |your )?mic(rophone)?( off)?)", t):
             return Reply("Okay, I've stopped listening. Press the button when you want me.", "neutral", 0.4, do="mic_off")
+        hush = re.fullmatch(r"(?:be|stay|keep) (?:quiet|silent)(?: for (.+))|(?:go (?:on )?|turn on |start )?(?:quiet|silent) (?:mode|time)(?: on)?(?: for (.+))?|mute your voice(?: for (.+))?", t)
+        if hush:
+            seconds = length(next((g for g in hush.groups() if g), "")) or 3600
+            return Reply(f"Okay, I'll be quiet for {spoken(seconds)}. Alarms and timers still make noise.", "neutral", 0.3, do="hush", seconds=seconds)
+        if re.fullmatch(r"(you can (talk|speak)|(talk|speak)|unmute( yourself| your voice)?|stop being quiet|(turn off |end |stop )?(quiet|silent) (mode|time)( off)?)( again)?", t):
+            return Reply("I can talk again.", "happy", 0.4, do="unhush")
         if re.fullmatch(r"(stop|be quiet|quiet|shush|never ?mind|that's all)", t):
             return Reply("", "neutral", 0.2, do="quiet")
 
