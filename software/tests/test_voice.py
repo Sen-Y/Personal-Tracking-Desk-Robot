@@ -280,3 +280,25 @@ def test_robot_voice(rocky):
 
 def test_data():
     assert Reply("Hi", "furious", 3).data() == {"say": "Hi", "emotion": "neutral", "intensity": 1.0}
+
+
+def test_real_face_from_two_threads(tmp_path, monkeypatch):
+    monkeypatch.setenv("ROCKY_SETTINGS", str(tmp_path / "settings.json"))
+    from rocky_voice.face import RealFace
+    face, problems = RealFace(), []
+
+    def draw():
+        try:
+            for _ in range(40):
+                face._do("render")
+        except Exception as e:
+            problems.append(e)
+    thread = threading.Thread(target=draw)
+    thread.start()
+    while thread.is_alive():
+        for name in ("happy", "thinking", "mic_off", "listening"):
+            face.show(name)
+        face.show("timer", label="Pasta", seconds=5, total=9)
+        face.voice(0.5)
+    thread.join()
+    assert problems == [] and face.ringing() is False

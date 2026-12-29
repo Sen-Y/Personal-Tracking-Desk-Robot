@@ -1,4 +1,5 @@
 """The link to Rocky's face. The voice only ever calls these few things."""
+import threading
 
 
 class NoFace:
@@ -36,16 +37,33 @@ class RealFace:
         from robot_face import RobotFace
         from robot_face.settings import Settings
         self.face = RobotFace(settings=Settings.load())
-        self.show, self.sleep, self.wake, self.rest = self.face.show, self.face.sleep, self.face.wake, self.face.rest
+        self.lock = threading.RLock()       # the face is drawn on one thread and changed on another
+
+    def _do(self, what, *args, **data):
+        with self.lock:
+            return getattr(self.face, what)(*args, **data)
+
+    def show(self, name, **data):
+        self._do("show", name, **data)
+
+    def sleep(self):
+        self._do("sleep")
+
+    def wake(self):
+        self._do("wake")
+
+    def rest(self):
+        self._do("rest")
+
+    def stop_alarm(self):
+        self._do("stop_alarm")
 
     def voice(self, loudness):
-        self.face.voice = loudness
+        with self.lock:
+            self.face.voice = loudness
 
     def ringing(self):
         return bool(self.face.ringing)
-
-    def stop_alarm(self):
-        self.face.stop_alarm()
 
     def window(self, running, pressed):
         """Show it in a window until `running` is cleared. Has to be on the main thread."""
@@ -59,7 +77,7 @@ class RealFace:
                     running.clear()
                 elif e.type == pygame.KEYDOWN and e.key in (pygame.K_SPACE, pygame.K_m):
                     pressed("" if e.key == pygame.K_SPACE else "m")
-            picture = self.face.render()
+            picture = self._do("render")
             window.blit(pygame.transform.scale(pygame.image.frombytes(picture.tobytes(), picture.size, "RGB"), (960, 510)), (0, 0))
             pygame.display.flip()
             ticker.tick(30)
