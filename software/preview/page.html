@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rocky's faces</title>
+<meta name="claude:search" content="Preview of every animated screen for Rocky, a small desk robot: 39 emotions, Wi-Fi setup, alert cards, clocks, games and status screens. Tap one to watch it on a drawing of the robot's head, or drag on the screen to make its eyes follow. Dark navy with white dot-matrix eyes and orange touches. Also known as a robot face viewer or animation gallery.">
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0b1220;--panel:#141d30;--line:#34465f;--ink:#fff;--cream:#ebe5d8;--soft:#aab4c3;--orange:#e2784f}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:calc(var(--stage,300px) + 12px)}
+body{margin:0;background:var(--bg);color:var(--cream);font:17px/1.5 "Roboto Condensed",Arial,sans-serif;color-scheme:dark;overflow-x:clip}
+.wrap{max-width:1180px;margin:auto;padding-inline:16px}
+#stage{position:sticky;top:0;z-index:2;background:var(--orange);color:#0b1220}
+#stage .wrap{display:grid;grid-template-columns:minmax(0,560px) minmax(0,1fr);gap:28px;align-items:center;padding-block:18px}
+#head{position:relative;background:#ebe5d8;border-radius:34px;padding:20px 22px;box-shadow:inset 0 -10px 0 #cfc7b6}
+#head::before{content:"";position:absolute;left:50%;top:7px;width:9px;height:9px;margin-left:-4px;border-radius:50%;background:#0b1220}
+#visor{background:#060b16;border-radius:18px;padding:10px}
+canvas{display:block;width:100%;aspect-ratio:320/170;border-radius:8px;background:#0b1220;touch-action:none;cursor:crosshair}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 4px}
+#stage p{margin:0 0 14px;max-width:44ch}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button{font:700 16px/1.2 "Roboto Condensed",Arial,sans-serif;min-height:44px;border:0;border-radius:10px;padding:8px 14px;background:#0b1220;color:#fff;cursor:pointer}
+button[aria-pressed=true]{background:#fff;color:#0b1220}
+button:focus-visible,canvas:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#levels[hidden]{display:none}#levels{margin-top:8px}
+h2{font-size:28px;line-height:1.1;color:#fff;margin:34px 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.grid button{background:var(--panel);color:var(--cream);padding:6px 6px 8px;text-align:left;border-radius:12px}
+.grid button[aria-current=true]{background:var(--orange);color:#0b1220}
+.grid i{display:block;aspect-ratio:320/170;border-radius:8px;margin-bottom:7px;background:#0b1220 url(clips/stills.webp) 0 0/800% auto}
+.grid span{padding-inline:4px}
+footer{color:var(--soft);padding-block:34px 44px;max-width:70ch}
+@media(max-width:700px){#stage .wrap{grid-template-columns:1fr;gap:10px;padding-block:10px}#head{border-radius:24px;padding:15px 14px;max-width:430px;width:100%;margin:auto}#head::before{top:4px;width:7px;height:7px}#stage p{display:none}h1{font-size:28px;margin:0}#stage button{padding:8px 11px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-height:560px){#stage{position:static}}
+</style></head><body>
+<section id="stage"><div class="wrap">
+<div id="head"><div id="visor"><canvas id="screen" width="320" height="170" tabindex="0" aria-label="Rocky's screen"></canvas></div></div>
+<div><h1 id="name" aria-live="polite">Hi, I'm Rocky</h1>
+<p>Pick a face below, or move across the screen and my eyes will follow you.</p>
+<div class="row"><button id="prev">Previous</button><button id="next">Next</button><button id="all" aria-pressed="false">Play all</button><button id="follow" aria-pressed="true">Follow me</button></div>
+<div class="row" id="levels" hidden><button data-l="low" aria-pressed="false">Low</button><button data-l="" aria-pressed="true">Normal</button><button data-l="urgent" aria-pressed="false">Urgent</button></div>
+</div></div></section>
+<main class="wrap" id="list"></main>
+<footer class="wrap">These are the exact frames Rocky's own code draws. Here every face starts from neutral and returns to it; on the robot, one can melt straight into the next. Names, times and weather on the cards are samples, and the Wi-Fi code is a demo that connects to nothing.</footer>
+<script>
+{
+const SECTIONS=/*SECTIONS*/[];
+const W=320,H=170,COLS=12,INTRO=20,OUTRO=12,FPS=25;
+const $=i=>document.getElementById(i),ctx=$('screen').getContext('2d');
+const items=SECTIONS.flatMap(s=>s.items),sheets=new Map();
+let at=-1,level='',playing=false,now=null,wanted=null,frame=0,leaving=false,loops=0;
+let look=[0,0],goal=[0,0],blink=0,nextBlink=2500,last=0,due=0;
+
+$('list').innerHTML=SECTIONS.map(s=>`<section><h2>${s.title}</h2><div class="grid">${s.items.map(i=>
+ `<button data-n="${items.indexOf(i)}"><i style="background-position:${i.still%8/7*100}% ${Math.floor(i.still/8)/Math.max(1,Math.ceil(items.length/8)-1)*100}%"></i><span>${i.title}</span></button>`).join('')}</div></section>`).join('');
+
+function sheet(file){
+ if(!sheets.has(file)){
+  const img=new Image();img.src=`clips/${file}.webp`;
+  const ready=img.decode().then(()=>img).catch(()=>{sheets.delete(file);return null});
+  sheets.set(file,ready);
+  if(sheets.size>8)for(const k of sheets.keys())if(k!=='gaze'&&k!==file){sheets.delete(k);break}
+ }
+ return sheets.get(file);
+}
+let gaze=null;sheet('gaze').then(i=>gaze=i);
+const draw=(img,n,cols)=>ctx.drawImage(img,n%cols*W,Math.floor(n/cols)*H,W,H,0,0,W,H);
+
+async function choose(n){
+ at=(n+items.length)%items.length;const it=items[at];
+ const file=it.name+(it.card&&level?'-'+level:'');
+ $('name').textContent=it.title;$('levels').hidden=!it.card;$('follow').setAttribute('aria-pressed',false);
+ document.querySelectorAll('.grid button').forEach((b,i)=>b.setAttribute('aria-current',i===at));
+ const me=wanted={file};const img=await sheet(file);
+ if(me!==wanted)return;
+ if(!img){$('name').textContent="That one didn't load. Tap it again.";return}
+ me.img=img;me.loop=it.loop;leaving=!!now;
+ const nxt=items[(at+1)%items.length];if(playing)sheet(nxt.name);
+}
+function follow(){wanted=null;at=-1;playing=false;leaving=!!now;$('all').setAttribute('aria-pressed',false);$('follow').setAttribute('aria-pressed',true);$('levels').hidden=true;$('name').textContent="Hi, I'm Rocky";
+ document.querySelectorAll('.grid button').forEach(b=>b.setAttribute('aria-current',false))}
+
+function step(t){
+ requestAnimationFrame(step);
+ if(t<due)return;due=Math.max(due+1000/FPS,t-1000/FPS);
+ if(now){
+  if(leaving&&frame<INTRO+now.loop)frame=INTRO+now.loop;
+  draw(now.img,frame,COLS);frame++;
+  if(!leaving&&frame>=INTRO+now.loop){frame=INTRO;loops++;if(playing&&loops>=1)choose(at+1)}
+  if(frame>=INTRO+now.loop+OUTRO){now=null;leaving=false}
+  return;
+ }
+ if(wanted&&wanted.img){now=wanted;frame=0;loops=0;leaving=false;return}
+ if(!gaze)return;
+ look=look.map((v,i)=>v+(goal[i]-v)*.3);
+ const g=Math.round((look[0]+1)*4)+9*Math.round((look[1]+1)*2);
+ if(t>nextBlink){blink=5;nextBlink=t+2500+Math.random()*3500}
+ draw(gaze,blink>0?(blink===5||blink===1?g+45:90):g,9);if(blink>0)blink--;
+}
+const aim=e=>{const r=$('screen').getBoundingClientRect();goal=[(e.clientX-r.left)/r.width*2-1,(e.clientY-r.top)/r.height*2-1].map(v=>Math.max(-1,Math.min(1,v)))};
+addEventListener('pointermove',aim);$('screen').addEventListener('pointerdown',e=>{if(at>=0)follow();aim(e)});
+$('list').addEventListener('click',e=>{const b=e.target.closest('button');if(b){playing=false;$('all').setAttribute('aria-pressed',false);choose(+b.dataset.n)}});
+$('prev').onclick=()=>choose(at<0?items.length-1:at-1);$('next').onclick=()=>choose(at+1);
+$('all').onclick=()=>{playing=!playing;$('all').setAttribute('aria-pressed',playing);if(playing)choose(at+1)};
+$('follow').onclick=follow;
+$('levels').onclick=e=>{const b=e.target.closest('button');if(!b)return;level=b.dataset.l;document.querySelectorAll('#levels button').forEach(x=>x.setAttribute('aria-pressed',x===b));choose(at)};
+addEventListener('keydown',e=>{if(e.key==='ArrowRight'){e.preventDefault();$('next').click()}if(e.key==='ArrowLeft'){e.preventDefault();$('prev').click()}});
+const size=new ResizeObserver(()=>document.documentElement.style.setProperty('--stage',$('stage').offsetHeight+'px'));size.observe($('stage'));
+requestAnimationFrame(step);
+}
+</script></body></html>
