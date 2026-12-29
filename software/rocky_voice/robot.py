@@ -5,6 +5,8 @@ import subprocess
 import threading
 import time
 
+import numpy as np
+
 from . import config
 from .ears import without_name
 from .reply import Reply
@@ -269,9 +271,8 @@ class Robot:
         self._pause()
         self.stop.clear()
         while self.face.ringing() and self.running.is_set() and not self.stop.is_set():
-            if not self.effect("alarm"):
-                self.speak([Reply("Your alarm is ringing.", "excited", 0.6)], keep=True, loud=True)
-                break
+            if not self.effect("alarm"):            # the sound files aren't installed
+                self.speaker.play(*beeps(), max(60, self.memory["volume"]), self.stop)
         self.face.stop_alarm()
         self._resume()
 
@@ -310,6 +311,12 @@ class Robot:
         self.mic.close()
         self.stop.clear()
         self.effect("shutdown")
+
+
+def beeps(rate=24000):
+    """Two seconds of a plain alarm: four beeps, then a rest."""
+    t = np.arange(2 * rate) / rate
+    return (0.5 * np.sin(2 * np.pi * 880 * t) * ((t < 1) & (t % 0.25 < 0.14))).astype(np.float32), rate
 
 
 def power_off():

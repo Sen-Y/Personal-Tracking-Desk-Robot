@@ -17,6 +17,6 @@ Estimates are from PrusaSlicer with PLA, a 0.4 mm nozzle, 0.28 mm layers, 2 wall
 
 - Early version: checked on a computer only, not test-printed yet.
 - Servo sizes are typical SG90/MG90S values. Measure yours before printing the parts that hold them.
-- The animated face and person tracking run on a computer: see [`software/`](software/). They are not tried on a real Pi, servos or screen yet, and voice is still being built.
+- The animated face, person tracking, feelings, assistant tools and voice run on a computer: see [`software/`](software/). They are not tried on a real Pi, servos, screen, microphone or speaker yet.
 
 Each folder's README covers printing, screws and wiring. Have someone who knows electronics check the wiring before powering it.

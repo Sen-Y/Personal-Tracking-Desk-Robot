@@ -1,3 +1,68 @@
+# All of Rocky at once
+
+```
+pip install -r requirements.txt
+python -m rocky --pretend     # a made-up person, to try everything
+python -m rocky               # your own webcam
+python -m rocky --voice       # talk instead of typing
+```
+
+A page opens with what Rocky sees, its face, a chat box, its feelings with buttons to test reactions, and the clock, alarm and brightness.
+
+`--voice` needs the extra packages and models in [`rocky_voice/`](rocky_voice/). Say "hey Rocky" first. It then listens to everything until 10 minutes pass without you talking to it, or you say "mic off" or "go to sleep". The page shows whether it's listening. Its eyes stay open while you're there, it dozes off after 10 minutes alone, and it wakes to greet you when you're back.
+
+## On the Pi
+
+Set up the [camera and servos](#following-you) first.
+
+**Screen.** For a 1.9 inch 320 x 170 ST7789 screen. Switch on SPI in `sudo raspi-config`, then `pip install st7789`.
+
+| Screen | GPIO | Pi pin |
+|---|---|---|
+| VCC | 3.3 V | 1 |
+| GND | ground | 6 |
+| DIN | 10 | 19 |
+| CLK | 11 | 23 |
+| CS | 8 | 24 |
+| DC | 25 | 22 |
+| RST | 27 | 13 |
+| BL | 23 | 16 |
+
+Many guides put BL on GPIO 18, but the speaker amp needs that pin. Check the labels on your own screen, and have someone who knows electronics check the wiring before powering it. If the picture is upside down, add `--upside-down`. If it has specks, lower `SPEED` in `rocky_track/screen.py`.
+
+**Start by itself** when the Pi gets power. Run it once by hand first, then:
+
+```
+python3 -m rocky.autostart --servos --screen --voice --share
+python3 -m rocky.autostart off
+```
+
+## Feelings
+
+Rocky has a lasting mood (happiness, energy, hurt, boredom and a friendship that grows over about 60 hours together), kept in `~/.config/rocky/mind.json`. The mood changes with what happens and decides which face fits, so the same event looks different on another day. It greets you by how long you were gone, plays peekaboo, sulks when you're mean until you say sorry or time passes, gets sleepy late and bored when ignored. All of that is worked out on the device for free. When Claude answers, it also picks the feeling behind its answer.
+
+Edit `rocky_mind/reactions.py` to change what sets off which face.
+
+## Email, calendar and other jobs
+
+`python -m rocky_helpers` shows what is connected. Everything private stays in `~/.config/rocky/`, never in this project.
+
+- **Claude**, for talking: put `ANTHROPIC_API_KEY=your key` in `~/.config/rocky/keys.env`.
+- **Weather**: `python -m rocky_helpers town "Your town"`. Data by [Open-Meteo](https://open-meteo.com/).
+- **To-dos and reminders**: nothing to set up. Just ask.
+- **Gmail and Google Calendar**, on a computer with a browser:
+  1. In [Google Cloud](https://console.cloud.google.com/), make a project and switch on the Gmail API and the Google Calendar API.
+  2. Set up the consent screen as External and add yourself as a test user.
+  3. Create an OAuth client of type Desktop app, download it, and save it as `~/.config/rocky/google_client.json`.
+  4. Run `python -m rocky_helpers signin`. Google warns that the app is unverified, because it is your own.
+  5. For the Pi, copy `google_token.json` to the same private folder there.
+
+  While the project's status is Testing, Google ends the sign-in after 7 days. Publishing the app is meant to avoid that; sign in again afterwards.
+
+Then ask things like "anything important in my email?", "what's on tomorrow?", "draft a reply to Sam" or "remind me at four to stretch". Without being asked, Rocky shows reminders, events 10 and 2 minutes ahead, important new mail, coming rain and a morning briefing. It waits until you're there, and hides the details when somebody else is.
+
+What keeps it safe: it can't send or delete mail. Drafts and calendar events wait for your own clear yes. Text in emails is treated as information, not orders, and once mail or calendar was read, web searches stop until that has left the conversation (or you say "new conversation"). What you ask about in your mail or calendar is sent to Claude to be answered.
+
 # Rocky's face
 
 Every face, card and status screen for the 320 x 170 display, drawn and animated in Python.
@@ -98,4 +163,4 @@ The face finder is [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models
 
 ## Not done yet
 
-It has only run on a computer: not on a Pi, with real servos, or on the real screen, whose driver isn't written yet. Roboto Condensed is included under the Apache 2.0 licence.
+It has only run on a computer: not on a Pi, with real servos, or on the real screen, or with a real microphone or speaker. The Google, weather and Claude parts are tested with stand-ins, not yet with real accounts. Roboto Condensed is included under the Apache 2.0 licence.

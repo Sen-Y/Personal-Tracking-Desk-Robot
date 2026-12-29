@@ -49,6 +49,7 @@ class RobotFace:
         self._told = None               # sleep() or wake() was used, until bedtime next starts or ends
         self._bedtime = self.settings.bedtime(wall())
         self.brightness = self._wanted_brightness()
+        self.mood = "neutral"           # the face to rest on when no clock is chosen
         self.voice = 0.0                # loudness of Rocky's own voice, 0 to 1, for "speaking"
         self._target = self._gaze = (0.0, 0.0)
         now = clock()
@@ -87,7 +88,12 @@ class RobotFace:
             return "alarm"
         if self.asleep:
             return {"face": "asleep", "clock": "sleep_clock"}.get(mode, "sleep_full")
-        return {"face": "neutral", "clock": f"clock_{self.settings.clock_style}"}.get(mode, mode)
+        return {"face": self.mood, "clock": f"clock_{self.settings.clock_style}"}.get(mode, mode)
+
+    @property
+    def free(self):
+        """True while nothing in particular is being shown."""
+        return self._resting
 
     def rest(self):
         if self.name != self.home:

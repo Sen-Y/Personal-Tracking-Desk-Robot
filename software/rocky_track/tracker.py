@@ -21,6 +21,8 @@ class Tracker:
         self.camera, self.finder, self.head, self.face, self.tuning = camera, finder, head, face, tuning
         self.clock = clock
         self.lock = threading.RLock()
+        self.mind = None                        # a rocky_mind.Mind, to react to what is seen
+        self.screen = None                      # Rocky's own screen, if it has one
         self.following = True                   # off means the sliders move the head
         self.where = None                       # the person's direction in the room, in degrees
         self.seen_at = -1e9
@@ -112,6 +114,17 @@ class Tracker:
                 self.state = state
             head.step(now, dt)
             self.face.look_at(*look)
+            if self.mind:
+                self._feel(unseen < 0.4)
+
+    def _feel(self, seen):
+        """Feelings are extra: a mistake in them must not stop the head."""
+        from rocky_mind import Sight
+        try:
+            self.mind.step(Sight(seen, self._target.w if seen and self._target else 0.0, self.count) if not self.camera_problem else None)
+        except Exception as problem:
+            self.mind = None
+            self.note(f"Feelings switched off by an error: {problem!r}")
 
     def _reachable_tilt(self):
         return clamp(self.where[1], -self.tuning.tilt_limit, self.tuning.tilt_limit)
@@ -174,6 +187,8 @@ class Tracker:
             thread.join(2)
         with self.lock:
             self.head.power(False)
+        if self.screen:
+            self.screen.close()
         self.camera.close()
 
     def _watch(self):
@@ -206,7 +221,13 @@ class Tracker:
         import numpy as np
         while self._running:
             with self.lock:
-                picture = self.face.render()
+                picture, brightness = self.face.render(), self.face.brightness
+            if self.screen:
+                try:
+                    self.screen.show(picture, brightness)
+                except Exception as problem:
+                    self.screen = None
+                    self.note(f"The screen stopped: {problem}")
             self._share("face", np.asarray(picture)[:, :, ::-1])
             time.sleep(0.04)
 

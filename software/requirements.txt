@@ -3,3 +3,7 @@ pillow
 segno
 pygame
 opencv-python-headless>=4.8
+requests
+anthropic
+google-auth-oauthlib
+scipy

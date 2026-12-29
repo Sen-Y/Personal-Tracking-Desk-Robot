@@ -30,6 +30,11 @@ label{display:block}
 .wide{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 26px}.wide h2{grid-column:1/-1}
 #log{list-style:none;margin:0;padding:0;font-size:15px;max-height:250px;overflow:auto}#log time{color:var(--soft);margin-right:8px;font-variant-numeric:tabular-nums}
 #warn{background:var(--red);color:#0b1220;font-weight:700;padding:10px 16px}#warn[hidden]{display:none}
+[hidden]{display:none!important}
+.mood{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center;margin:0 0 12px}.mood meter{width:100%;height:14px}
+#ears{margin:10px 0 0;color:var(--soft)}#buttons{margin-top:10px}#talk{display:flex;gap:8px}#words,select,input[type=time]{font:inherit;color:#fff;background:#0b1220;border:1px solid var(--soft);border-radius:10px;padding:8px 12px;min-height:44px;width:100%}select:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+#chat{list-style:none;margin:0 0 10px;padding:0;max-height:260px;overflow:auto}#chat li{padding:6px 0;overflow-wrap:anywhere}#chat li.you{color:var(--soft)}#chat li b{margin-right:6px}
+.try{display:flex;flex-wrap:wrap;gap:8px}.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
 fieldset{border:0;margin:0;padding:0}fieldset:disabled{opacity:.45}
 @media(max-width:820px){.side{display:contents}#tuning{order:9}main{grid-template-columns:minmax(0,1fr);padding:10px;gap:10px}}
 </style></head><body>
@@ -42,6 +47,9 @@ fieldset{border:0;margin:0;padding:0}fieldset:disabled{opacity:.45}
 <section class="wide" id="tuning"><h2>Settings, saved as you change them</h2></section></div>
 <div class="side">
 <section><h2>Rocky's face</h2><img id="face" alt="Rocky's screen, live"></section>
+<section class="whole" hidden><h2>Talk to Rocky</h2><ul id="chat" aria-live="polite"></ul><form id="talk"><input id="words" aria-label="Say something to Rocky" placeholder="Type instead of talking" maxlength="500" autocomplete="off"><button>Say</button></form><p id="ears" hidden></p><div class="try" id="buttons" hidden><button id="wake">Wake or interrupt</button><button id="mic">Microphone</button></div></section>
+<section class="whole" hidden><h2>How Rocky feels</h2><div class="mood" id="mood"></div><p id="why"></p><div class="try" id="try"></div></section>
+<section class="whole" hidden><h2>Clock and screen</h2><div class="choices"><label>Rest on<select id="mode"><option value="face">Face</option><option value="clock">Face and clock</option><option value="full_clock">Full clock</option><option value="alarm_clock">Alarm clock</option></select></label><label>Alarm<input type="time" id="alarm"></label></div><label class="slide">Brightness <b id="bt"></b><input type="range" id="brightness" min="0" max="1" step="0.05"></label></section>
 <section><h2>From above</h2><svg viewBox="0 0 300 150" role="img" aria-label="Where the head points and where you are">
 <path id="view" fill="#34465f" opacity=".55"/><path id="limits" fill="none" stroke="#aab4c3" stroke-dasharray="3 4"/>
 <line id="aim" x1="150" y1="135" stroke="#ebe5d8" stroke-width="4" stroke-linecap="round"/><circle cx="150" cy="135" r="9" fill="#ebe5d8"/><circle id="you" r="8" fill="#e2784f"/><text id="youname">you</text></svg></section>
@@ -78,10 +86,29 @@ async function poll(){
   $('drive').disabled=s.following||s.asleep;if(s.following){$('pan').value=s.pan;$('tilt').value=s.tilt}
   $('pt').textContent=deg(+$('pan').value);$('tt').textContent=deg(+$('tilt').value);
   $('log').replaceChildren(...s.log.reverse().map(([t,w])=>{const l=document.createElement('li'),h=document.createElement('time');h.textContent=t;l.append(h,w);return l}));
+  if(s.mood)whole(s);
   const w=problem||s.problem||'';$('warn').hidden=!w;$('warn').textContent=w;
  }catch{if(++lost>5){streamsDown=true;$('state').textContent='Not connected';$('warn').hidden=false;$('warn').textContent="Rocky's program isn't answering. If you restarted it, open the new link it printed."}}
  setTimeout(poll,120);
 }
+let chatted='',ready=false;
+const bars={cheer:['Happiness',-1],energy:['Energy',0],upset:['Hurt',0],boredom:['Boredom',0],bond:['Friendship',0]};
+function whole(s){
+ if(!ready){ready=true;document.querySelectorAll('.whole').forEach(e=>e.hidden=false);
+  for(const[n,[label,min]]of Object.entries(bars)){const l=document.createElement('label'),m=document.createElement('meter');l.htmlFor=m.id='m-'+n;l.textContent=label;Object.assign(m,{max:1,min});$('mood').append(l,m)}
+  for(const[n,label]of s.reactions){const b=document.createElement('button');b.textContent=label;b.onclick=()=>tell('feel',n);$('try').append(b)}
+ }
+ for(const n in bars)$('m-'+n).value=s.mood[n];
+ $('ears').hidden=$('mic').hidden=!s.ears;$('ears').textContent=s.busy?'Thinking or talking':s.ears||'';$('buttons').hidden=!s.ears&&!s.ringing;$('wake').textContent=s.ringing?'Stop the alarm':'Wake or interrupt';
+ $('why').textContent=`Showing ${s.mood.face.replaceAll('_',' ')}. Last reaction: ${s.mood.why}.`;
+ for(const n of['mode','alarm','brightness'])if(document.activeElement!==$(n))$(n).value=s.settings[n];
+ $('bt').textContent=Math.round($('brightness').value*100)+'%';
+ const now=JSON.stringify(s.chat);
+ if(now!==chatted){chatted=now;$('chat').replaceChildren(...s.chat.map(([who,w])=>{const l=document.createElement('li'),b=document.createElement('b');b.textContent=who;l.className=who==='You'?'you':'';l.append(b,w);return l}));$('chat').scrollTop=1e6}
+}
+$('talk').onsubmit=e=>{e.preventDefault();const w=$('words').value.trim();if(w)tell('say',w);$('words').value=''};
+$('wake').onclick=()=>tell('press','');$('mic').onclick=()=>tell('press','m');
+$('mode').onchange=e=>tell('settings',{mode:e.target.value});$('alarm').onchange=e=>tell('settings',{alarm:e.target.value});$('brightness').onchange=e=>tell('settings',{brightness:+e.target.value});
 for(const n of['follow','motors','sleep'])$(n).onclick=e=>tell(n,e.target.getAttribute('aria-pressed')!=='true');
 $('stop').onclick=()=>tell('stop');
 const drive=()=>tell('drive',[+$('pan').value,+$('tilt').value]);
