@@ -32,10 +32,11 @@ One spot on top of the head: a touch sensor (the plan) or a push button. **Tap**
 
 | Works offline | Needs internet |
 |---|---|
-| Wake phrase, sound effects, robot effect, timers, clock, volume, dice, coin, games, names, memory | Answers to open questions (Claude) |
+| Wake phrase, sound effects, and everything under "Things to say" | Answers to open questions (Claude) |
+| The last weather report, for two days | Fresh weather, calendar and mail |
 | Backup listening (Moonshine) and backup voice (Piper) | Better listening (Groq) and Fenrir's voice (Google) |
 
-Without a key or a connection it uses the backup by itself.
+Without a key or a connection it uses the backup by itself. It also saves a question it can't answer: later, say "answer my saved questions".
 
 ## Keys and private things
 
@@ -57,6 +58,19 @@ Names, memories, usage counts and sounds are in the same private place. Ask "wha
 - "Remember that ...", "think harder about that"
 - "Sound more robotic", "sound less robotic", "use your normal voice"
 - "Be quiet for an hour" (still listens and shows faces; alarms and timers still sound), "you can talk again"
+- "Remind me to call Sam tomorrow at four", "remind me to stretch every hour", "what are my reminders"
+- "Add milk to my shopping list", "what's on my to-do list", "note this: ...", "read my notes"
+- "I put my passport in the top drawer", "where's my passport?"
+- "My birthday is June 21st", "how long until my birthday?", "new habit reading", "I did reading"
+- "Start a focus session" (25 minutes, then a break), "start a stopwatch", "lap"
+- "Wake me up at 7", "dim the screen", "show me the clock", "sleep from 11 to 7"
+- "What's 15 percent of 80?", "5 miles in kilometers", "what time is it in Tokyo?", "capital of France", "spell necessary"
+- "Play trivia", "tell me a riddle", "guess my number", "memory game", "rock paper scissors", "quiz me on maths"
+- "Tell me a joke", "a fun fact", "a story", "breathe with me", "let me vent", "pick for me: pizza, tacos or sushi"
+- "When I say movie time, dim the screen and play rain", then just "movie time"
+- "Say that again", "say it slower", "talk faster", "talk less", "whisper" (it's also quieter from 11 at night)
+- "Guest mode on" keeps private things private
+- "Good night" tells you tomorrow's alarm and first reminder, plays rain for 30 minutes and sleeps. "No good night sound" turns the rain off
 - "Go to sleep", "mic off", "shut down" (only switches off a real Pi)
 
 ## Sound effects

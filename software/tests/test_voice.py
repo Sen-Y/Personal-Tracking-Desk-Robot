@@ -92,7 +92,7 @@ def test_local_things_never_reach_claude(rocky):
     rocky.wake_up()
     for text in ("What time is it?", "Set a timer for ten minutes.", "How long is left?", "Cancel the timer", "Roll two dice", "Flip a coin",
                  "Volume up", "Set the volume to 40 percent", "What's your name?", "Remember that I like tea", "What do you know about me?",
-                 "Play a drumroll", "Make a cat noise", "Stop", "What day is it?", "Rock paper scissors"):
+                 "Play a drumroll", "Make a cat noise", "Stop", "What day is it?", "Rock paper scissors", "Rock", "Tell me a joke", "Start a focus session", "Good night"):
         said(rocky, text)
     assert rocky.claude.asked == []
 

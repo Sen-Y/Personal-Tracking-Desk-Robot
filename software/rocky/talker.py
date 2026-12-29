@@ -58,7 +58,7 @@ class Talker(Robot):
         self.rocky, self.aloud = rocky, bool(voice)
         super().__init__(memory, skills, brain, voice or NoVoice(), speaker or Silent(None), SharedFace(rocky.tracker), clock=rocky.tracker.clock, **parts)
         self.inbox, self.news = queue.Queue(maxsize=5), queue.Queue()
-        self.busy = False
+        self.busy, self.noticed = False, None
 
     # --- from other threads -------------------------------------------------------
     def typed(self, text):
@@ -116,10 +116,21 @@ class Talker(Robot):
             self.brain.history = []
             box.new_conversation()
             self.speak([Reply("Okay, fresh start.", "relieved", 0.4)])
-        elif noticed and not self.brain.ready():
+        else:
+            self.noticed = noticed
+            super().hear(text)
+
+    def _ask(self, text):
+        if self.noticed and not self.brain.ready() and not self.skills.chat(text):
             self.last_seen = self.clock()               # no Claude key, but the face has already reacted
         else:
-            super().hear(text)
+            super()._ask(text)
+
+    def with_you(self):
+        with self.face.lock:
+            face = self.rocky.face
+            here = self.rocky.mind.present or bool(self.rocky.tracker.camera_problem)
+            return super().with_you() and here and not face.ringing and not face.settings.bedtime(face.wall())
 
     def _do(self, what):
         if what == "sleep":

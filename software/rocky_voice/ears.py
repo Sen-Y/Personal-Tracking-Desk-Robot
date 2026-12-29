@@ -3,6 +3,7 @@ import io
 import queue
 import re
 import threading
+import time
 import wave
 
 import numpy as np
@@ -115,7 +116,7 @@ class Listener:
         settings = sherpa_onnx.VadModelConfig()
         settings.silero_vad.model = str(config.MODELS / "silero_vad.onnx")
         settings.silero_vad.min_silence_duration = config.END_OF_SPEECH
-        settings.silero_vad.min_speech_duration = 0.25
+        settings.silero_vad.min_speech_duration = 0.1       # longer misses "stop" and "rock"
         settings.silero_vad.max_speech_duration = 25
         settings.sample_rate = RATE
         self.vad = sherpa_onnx.VoiceActivityDetector(settings, buffer_size_in_seconds=40)
@@ -149,13 +150,14 @@ class Listener:
 class Words:
     """Speech to text: Groq when there's a key and internet, otherwise on this computer."""
     def __init__(self, names):
-        self.names, self.local, self.lock = names, None, threading.Lock()
+        self.names, self.local, self.lock, self.offline_until = names, None, threading.Lock(), 0.0
 
     def read(self, clip):
-        if config.key("GROQ_API_KEY"):
+        if config.key("GROQ_API_KEY") and time.monotonic() > self.offline_until:
             try:
                 return self._groq(clip)
             except (requests.RequestException, ValueError, KeyError) as e:
+                self.offline_until = time.monotonic() + 60       # don't make you wait again
                 print("Groq didn't answer, using the offline listener:", type(e).__name__)
         return self._offline(clip)
 

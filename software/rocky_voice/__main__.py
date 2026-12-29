@@ -10,6 +10,9 @@ While it runs: Enter wakes or interrupts it, m then Enter switches the microphon
 import argparse
 import sys
 import threading
+from datetime import datetime
+
+from rocky_helpers.lists import Lists
 
 from . import config, download
 from .brain import Brain
@@ -90,7 +93,9 @@ def main():
     memory, usage = Memory(config.HOME / "memory.json"), Usage(config.HOME / "usage.json")
     face = RealFace() if options.face and not options.text else NoFace()
     effects = Sounds()
-    parts = memory, Skills(memory, effects=effects), Brain(memory, usage)
+    skills = Skills(memory, wall=lambda: datetime.now().astimezone(), effects=effects)
+    skills.lists, skills.tells = Lists(), True
+    parts = memory, skills, Brain(memory, usage)
     if options.text:
         robot = Robot(*parts, NoSound(), Silent(face), face)
         typed(robot)

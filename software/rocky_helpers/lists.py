@@ -50,6 +50,11 @@ class Lists:
             self.reminders.sort(key=lambda r: r["when"])
             self._save()
 
+    def clear(self):
+        with self.lock:
+            self.todos, self.reminders = [], []
+            self._save()
+
     def due(self):
         with self.lock:
             now = self.wall()

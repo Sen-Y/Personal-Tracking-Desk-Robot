@@ -247,3 +247,12 @@ def test_autostart_file():
     from rocky.autostart import service
     text = service("/usr/bin/python3", "/home/me/my robot", ["--voice"])
     assert 'WorkingDirectory=/home/me/my robot\n' in text and '"/usr/bin/python3" "-u" "-m" "rocky" "--quiet" "--voice"' in text
+
+
+def test_lists_alarm_and_reminders_without_a_key(make):
+    r = make()
+    assert "Added" in r.say("add buy milk to my to-do list") and r.toolbox.lists.todos[-1]["text"] == "buy milk"
+    assert "remind you" in r.say("remind me to call Sam tomorrow at 4") and r.toolbox.lists.reminders[-1]["text"] == "call Sam"
+    r.face.settings.save = lambda: None
+    assert "7:30 AM" in r.say("wake me up at 7:30") and r.face.settings.alarm == "07:30"
+    assert "saved it" in r.say("why is the sky blue")

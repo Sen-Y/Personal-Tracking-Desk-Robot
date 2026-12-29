@@ -12,6 +12,7 @@ from .ears import without_name
 from .reply import Reply
 from .robotize import robotize
 from .sounds import FEELING
+from .voice import Silent
 
 ASLEEP, AWAKE, MIC_OFF = "asleep", "awake", "mic off"
 HARDER = re.compile(r"\b(?:please )?think (?:harder|hard|carefully|deeply|more)(?: about (?:this|that|it)(?: one)?)?\b[,.:]?\s*(?:and )?", re.I)
@@ -22,6 +23,9 @@ class Robot:
         self.memory, self.skills, self.brain, self.voice, self.speaker, self.face = memory, skills, brain, voice, speaker, face
         self.mic, self.wake, self.listener, self.words, self.clock = mic, wake, listener, words, clock
         self.state, self.last_seen, self.last_question = ASLEEP, clock(), ""
+        self.last_said, self.slower = [], 1.0
+        if hasattr(brain, "offline"):
+            brain.offline = skills.offline
         self.stop, self.running, self.presses = threading.Event(), threading.Event(), queue.Queue()
         self.running.set()
         self.shutdown = False
@@ -48,6 +52,7 @@ class Robot:
 
     def go_to_sleep(self):
         self.state = ASLEEP
+        self.skills.game = None
         self.face.sleep()
         self.effect("sleep")
         self._fresh()
@@ -83,7 +88,7 @@ class Robot:
             return False
         if resume := bool(self.player):
             self._pause()
-        self.speaker.play(*found, self.memory["volume"] * volume, stop or self.stop)
+        self.speaker.play(*found, self.memory["volume"] if name in ("alarm", "timer_done") else self.volume() * volume, stop or self.stop)
         if self.mic:
             self._fresh()
         if resume:
@@ -92,6 +97,12 @@ class Robot:
 
     def quiet(self):
         return self.clock() < self.quiet_until
+
+    def volume(self):
+        """Quieter when whispering, and late at night."""
+        hour, late = self.skills.wall().hour, config.LATE
+        is_late = late and (late[0] <= hour or hour < late[1])
+        return self.memory["volume"] * (config.WHISPER if self.memory["whisper"] else config.LATE_VOLUME if is_late else 1)
 
     def _resume(self):
         """Start or carry on with the background sound."""
@@ -103,7 +114,7 @@ class Robot:
     def _loop(self, name, end):
         sound = self.effects.get(name)
         while not self.hush.is_set() and not (end and self.clock() > end):
-            self.speaker.play(*sound, self.memory["volume"] * 0.45, self.hush, mouth=False)
+            self.speaker.play(*sound, self.volume() * 0.45, self.hush, mouth=False)
 
     def _pause(self):
         """One sound at a time: a Pi's speaker can't always share."""
@@ -118,6 +129,7 @@ class Robot:
         silent = self.quiet() and not loud
         self._pause()
         self.stop.clear()
+        self.voice.pace = self.memory["pace"] * self.slower
         ready, said = queue.Queue(maxsize=2), []
 
         def prepare():
@@ -153,10 +165,14 @@ class Robot:
                 print(f"{self.memory['name']}: {reply.say}", flush=True)
                 if self.asked_at:
                     self.took["answer"], self.asked_at = self.clock() - self.asked_at, None
-                self.speaker.play(*sound, self.memory["volume"], self.stop)
+                self.speaker.play(*sound, self.memory["volume"] if loud else self.volume(), self.stop)
             elif silent and reply.say:
                 print(f"{self.memory['name']} (quietly): {reply.say}", flush=True)
                 self.stop.wait(config.QUIET_LOOK)
+            if reply.after:
+                self.effect(reply.after)
+            if reply.pause and not isinstance(self.speaker, Silent):
+                self.stop.wait(reply.pause)
         maker.join()
         self.asked_at = None
         if self.background:
@@ -165,6 +181,8 @@ class Robot:
             time.sleep(config.AFTER_SPEAKING)
         self._fresh()                   # throw away everything heard meanwhile: it was Rocky's own voice
         self.last_seen = self.clock()
+        if any(r.say for r in said):
+            self.last_said = said
         return said
 
     def _think_aloud(self, ready):
@@ -179,7 +197,7 @@ class Robot:
 
     def _before(self, reply, first):
         """The sound that goes with a reply, if it has one."""
-        if reply.sound and reply.do != "background":
+        if reply.sound and reply.do not in ("background", "goodnight"):
             self.effect(reply.sound)
         elif first and reply.intensity >= config.CHIRP_FROM and self.clock() - self.chirped >= config.CHIRP_GAP:
             if self.effect(FEELING.get(reply.emotion, ""), 0.4):
@@ -199,35 +217,67 @@ class Robot:
                 self.speak([Reply("Yes?", "curious", 0.5)], keep=True)
             return
         text = named
-        reply = self.skills.answer(text)
-        if reply:
+        found = self.skills.answer(text)
+        if found and not isinstance(found, list) and found.do in ("run", "repeat", "slower"):
+            self._again(found)
+        elif found:
+            replies = found if isinstance(found, list) else [found]
+            reply = replies[-1]
             if reply.do == "quiet":
                 self.background = None
             if reply.do == "unhush":
                 self.quiet_until = 0
-            self.speak([reply])
+            self.speak(replies)
             if reply.do == "hush":
                 self.quiet_until = self.clock() + reply.seconds
-            if reply.do == "background":
+            if reply.do == "background" or (reply.do == "goodnight" and reply.sound):
                 self._pause()
                 self.background = (reply.sound, self.clock() + reply.seconds if reply.seconds else 0)
                 self._resume()
-            self._do(reply.do)
+            self._do("sleep" if reply.do == "goodnight" else reply.do)
         else:
-            harder = bool(HARDER.search(text))
-            question = HARDER.sub("", text).strip(" ,.?!")
-            if harder and len(question.split()) < 2:        # "think harder about that"
-                question = self.last_question
-                if not question:
-                    self.speak([Reply("Sure. About what?", "curious", 0.5)])
-                    return
-            else:
-                question = question if harder else text
-            self.last_question = question
-            self.face.show("thinking")
-            self.speak(self.brain.ask(question, harder), thinking=True)
+            self._ask(text)
         if self.state == AWAKE:
             self.face.show("listening")
+
+    def _ask(self, text):
+        """One for Claude."""
+        harder = bool(HARDER.search(text))
+        question = HARDER.sub("", text).strip(" ,.?!")
+        if harder and len(question.split()) < 2:        # "think harder about that"
+            question = self.last_question
+            if not question:
+                self.speak([Reply("Sure. About what?", "curious", 0.5)])
+                return
+        else:
+            question = question if harder else text
+        self.last_question = question
+        self.face.show("thinking")
+        self.speak(self.brain.ask(question, harder), thinking=True)
+
+    def _again(self, reply):
+        """Say the last thing again, or do several things in a row."""
+        if reply.do == "run":
+            self.skills.running = True          # so a shortcut can't call itself
+            try:
+                for i, step in enumerate(reply.steps):
+                    if (i and self.stop.is_set()) or not self.running.is_set():
+                        break
+                    Robot.hear(self, step)
+            finally:
+                self.skills.running = False
+        elif not self.last_said:
+            self.speak([Reply("I haven't said anything yet.", "confused", 0.4)])
+        else:
+            self.slower = 1.3 if reply.do == "slower" else 1.0
+            try:
+                self.speak([Reply(r.say, r.emotion, r.intensity, pause=r.pause) for r in self.last_said])
+            finally:
+                self.slower = 1.0
+
+    def with_you(self):
+        """Is this a good moment for a small nudge?"""
+        return not self.quiet() and self.state != MIC_OFF
 
     def _do(self, what):
         if what == "sleep":
@@ -256,9 +306,13 @@ class Robot:
         if self.background and self.background[1] and self.clock() > self.background[1]:
             self._pause()
             self.background = None
-        if done := self.skills.due():
+        nudges = self.skills.nudges_due(self.with_you())
+        if (done := self.skills.due()) or nudges:
             was = self.state
-            self.speak(done, loud=True)
+            if done:
+                self.speak(done, loud=True)
+            if nudges:
+                self.speak(nudges)
             if was == ASLEEP:
                 self.face.sleep()
             elif was == MIC_OFF:

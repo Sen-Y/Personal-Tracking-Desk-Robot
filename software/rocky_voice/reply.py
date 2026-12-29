@@ -16,9 +16,12 @@ class Reply:
     emotion: str = "neutral"
     intensity: float = 0.5
     screen: tuple = ()                  # a face screen to show instead, such as ("dice", {"roll": 4})
-    do: str = ""                        # sleep, shutdown, mic_off, names, wiped, background, quiet, hush, unhush
+    do: str = ""                        # sleep, shutdown, mic_off, names, wiped, background, quiet, hush, unhush, repeat, slower, goodnight, run
     sound: str = ""                     # a sound effect to play first
     seconds: float = 0                  # how long a background sound or quiet time lasts
+    pause: float = 0                    # seconds to wait afterwards
+    after: str = ""                     # a sound effect to play afterwards
+    steps: tuple = ()                   # for "run": things to do, as if you had said them
 
     def __post_init__(self):
         self.emotion = self.emotion if self.emotion in EMOTIONS else "neutral"

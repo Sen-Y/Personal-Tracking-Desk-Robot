@@ -5,54 +5,18 @@ import time
 from datetime import datetime
 
 from . import sounds
+from .offline import PRIVATE, Offline
 from .reply import Reply
-
-ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
-TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
-WORDS = {**{w: i for i, w in enumerate(ONES)}, **{w: (i + 2) * 10 for i, w in enumerate(TENS)}, "hundred": 100, "a": 1, "an": 1, "couple": 2}
-UNITS = {"second": 1, "minute": 60, "hour": 3600}
-NUMBER = r"(?:\d+|" + "|".join([*TENS, *reversed(ONES), "hundred"]) + r")(?:[ -](?:" + "|".join(ONES[1:10]) + r"))?"
-SKIP = set("my the a an that i is are am of to about what me you your do have for in on and".split())
+from .store import PRIVATE as KEPT
+from .understand import CLOCKS, NUMBER, length, listed, number, spoken, words
 
 
-def number(text):
-    return sum(int(w) if w.isdigit() else WORDS.get(w, 0) for w in re.split(r"[ -]", text))
-
-
-def length(text):
-    """Seconds in "an hour and ten minutes", or 0."""
-    text = re.sub(r"\bhalf an? hour\b", "30 minutes", text)
-    text = re.sub(r"\b(an?|one) hour and a half\b", "90 minutes", text)
-    text = re.sub(rf"\b({NUMBER}|an?) and a half (minute|hour)s?\b",
-                  lambda f: f"{int((number(f[1]) + 0.5) * UNITS[f[2]])} seconds", text)
-    text = re.sub(rf"\b({NUMBER}|an?) (minute|hour)s? and a half\b",
-                  lambda f: f"{int((number(f[1]) + 0.5) * UNITS[f[2]])} seconds", text)
-    return sum(number(n) * UNITS[u] for n, u in re.findall(rf"\b({NUMBER}|an?|couple)(?: of)?[ -](second|minute|hour)s?\b", text))
-
-
-def spoken(seconds):
-    seconds, parts = max(1, round(seconds)), []
-    for unit, size in (("hour", 3600), ("minute", 60), ("second", 1)):
-        n, seconds = divmod(seconds, size)
-        if n:
-            parts.append(f"{n} {unit}{'s' * (n != 1)}")
-    return " and ".join(parts[:2])
-
-
-def words(text):
-    return {w.rstrip("s") for w in re.findall(r"[a-z0-9]+", text.lower().replace("'s", ""))} - {w.rstrip("s") for w in SKIP}
-
-
-def listed(items):
-    items = list(items)
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
-
-
-class Skills:
+class Skills(Offline):
     def __init__(self, memory, clock=time.monotonic, wall=datetime.now, rng=None, effects=None):
         self.memory, self.clock, self.wall, self.rng = memory, clock, wall, rng or random.Random()
         self.effects = effects
         self.timers = []                # [when, label, length]
+        self.nudged = {}                # when each regular nudge last came
         self.unsure = None              # what to do if the next thing you say is "yes"
 
     # --- called by the robot --------------------------------------------------
@@ -60,21 +24,25 @@ class Skills:
         """Timers that have just finished."""
         now = self.clock()
         done, self.timers = [t for t in self.timers if t[0] <= now], [t for t in self.timers if t[0] > now]
-        return [Reply(f"Your {t[1] + ' ' if t[1] else ''}timer is done!", "excited", 0.6, sound="timer_done") for t in done]
+        return [Reply(f"Your {t[1] + ' ' if t[1] else ''}timer is done!", "excited", 0.6, sound="timer_done") for t in done] + self.focus_due() + self.reminders_due()
 
     def answer(self, said):
-        """A Reply, or None if this is one for Claude."""
+        """A Reply, several of them, or None if this is one for Claude."""
         text = re.sub(r"[^a-z0-9%' -]", " ", said.lower().replace("\u2019", "'"))
         text = re.sub(r"\s+", " ", text).strip()
         text = re.sub(r"^((please|okay|ok|hey|um|uh|well|so|can you|could you|will you|would you) )+", "", text)
         text = re.sub(r"( please| for me| now| thanks| thank you)+$", "", text)
+        text = "stop" if text == "top" else text            # how a quick "stop" is often heard
         waiting, self.unsure = self.unsure, None
         if waiting:
             if re.match(r"(yes|yeah|yep|sure|do it|go ahead|confirm)\b", text):
                 return waiting()
             if re.match(r"(no|nope|nah|never ?mind|cancel|don't)\b", text):
                 return Reply("Okay, I left it alone.", "relieved", 0.3)
-        for skill in (self._power, self._timer, self._sounds, self._time, self._volume, self._robotic, self._games, self._names, self._remember):
+        # First match wins. A game only gets what nothing else understood.
+        for skill in (self._shortcuts, self._stopwatch, self._play, self._night, self._power, self._work, self._alarm, self._timer, self._manner, self._fun,
+                      self._sounds, self._time, self._volume, self._robotic, self._games, self._names, self._dates, self._keep, self._remind,
+                      self._remember, self._screen, self._sky, self._choose, self._facts, self._about, self._playing):
             if reply := skill(text, said.strip().rstrip(".!?")):
                 return reply
         return None
@@ -104,7 +72,7 @@ class Skills:
                 return None
         label = re.search(r"\b(?:called|named|labell?ed) ([a-z ]+)$|\bfor (?:the |my )?([a-z ]+)$|\b(?:the|my|an?) ([a-z]+) timers?\b", t)
         label = next((g for g in label.groups() if g), "") if label else ""
-        if length(label) or label.split(" ")[-1].rstrip("s") in UNITS or label in ("new", "last"):
+        if length(label) or label.split(" ")[-1].rstrip("s") in CLOCKS or label in ("new", "last"):
             label = ""
         if re.search(r"\b(cancel|stop|delete|clear|remove|end)\b", t):
             if not self.timers:
@@ -204,8 +172,6 @@ class Skills:
         if re.fullmatch(r"(ask the |shake the )?(magic )?(8|eight) ball( .*)?|magic (8|eight) ball( .*)?", t):
             return Reply(self.rng.choice(["Yes, definitely.", "It looks good.", "Ask me again later.", "I wouldn't count on it.",
                                           "My circuits say no.", "Without a doubt."]), "mischievous", 0.5, sound="magic_ball")
-        if re.fullmatch(r"(let's |lets )?(play )?rock,? paper,? scissors", t):
-            return Reply(f"I choose {self.rng.choice(['rock', 'paper', 'scissors'])}!", "cheeky", 0.5, sound="rock_paper_scissors")
         if re.fullmatch(r"(pick|choose|give me|think of) a (random )?number( (between|from) .*)?", t):
             ends = [number(n) for n in re.findall(rf"\b({NUMBER})\b", t.split("number", 1)[1])][:2]
             low, high = sorted(ends) if len(ends) == 2 else (1, 10)
@@ -256,23 +222,33 @@ class Skills:
                 m["facts"] = [*m["facts"], fact]
             return Reply("Got it, I'll remember that.", "happy", 0.5)
         if re.fullmatch(r"what do you (know|remember)( about me)?|what have i told you|what's in your memory", t):
+            if m["guest"]:
+                return PRIVATE
             known = ([f"your name is {m['you']}"] if m["you"] else []) + m["facts"]
+            also = [f"{len(m[k])} {k if len(m[k]) != 1 else k[:-1]}" for k in KEPT if m[k] and k not in ("later", "nudges")]
+            also = f" I also keep {listed(also)}." if also else ""
             if not known:
+                if also:
+                    return Reply(also.strip(), "thinking", 0.4)
                 return Reply("Nothing yet. Say, remember that, and then anything you like.", "shy", 0.4)
             more = f" And {len(known) - 6} more things." if len(known) > 6 else ""
-            return Reply("You told me: " + ". ".join(known[-6:]) + "." + more, "thinking", 0.4)
+            return Reply("You told me: " + ". ".join(known[-6:]) + "." + more + also, "thinking", 0.4)
         lose = re.fullmatch(r"forget (?:about |that )?(.+)", t)
         if not lose or lose[1] in ("it", "about it"):
             return None
         if re.fullmatch(r"(everything|all)( (about|you know about|that you know about) me)?|everything you know", lose[1]):
             self.unsure = self._wipe
-            return Reply("Forget everything about you? Say yes or no.", "worried", 0.6)
+            return Reply("Forget everything about you? That includes your notes, lists, reminders and dates. Say yes or no.", "worried", 0.6)
         if lose[1] == "my name":
             m["you"] = ""
             return Reply("Okay, I forgot your name.", "neutral", 0.4, do="wiped")
         wanted = words(lose[1])
         gone = [f for f in m["facts"] if wanted and wanted <= words(f)]
         if not gone:
+            for kind in ("dates", "places"):
+                if near := [k for k in m[kind] if wanted and wanted <= words(k)]:
+                    m[kind] = {k: v for k, v in m[kind].items() if k not in near}
+                    return Reply("Okay, I forgot that.", "neutral", 0.4, do="wiped")
             return Reply("I don't have anything like that saved.", "confused", 0.4)
         if len(gone) > 1:
             self.unsure = lambda: self._drop(gone)
@@ -284,6 +260,8 @@ class Skills:
         return Reply("Okay, I forgot that.", "neutral", 0.4, do="wiped")
 
     def _wipe(self):
-        self.memory.data.update(you="", facts=[])
+        self.memory.data.update(you="", facts=[], **{k: type(v)() for k, v in KEPT.items()})
         self.memory.save()
+        if self.lists:
+            self.lists.clear()
         return Reply("Done. I've forgotten everything about you, but I kept my own names.", "neutral", 0.5, do="wiped")

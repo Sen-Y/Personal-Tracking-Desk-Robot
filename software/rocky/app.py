@@ -41,7 +41,9 @@ class Rocky:
         voice = dict(voice or {})
         memory, usage = voice.pop("memory", None) or Memory(config.HOME / "memory.json"), voice.pop("usage", None) or Usage(config.HOME / "usage.json")
         brain = Brain(memory, usage, client, self.toolbox, self._feelings)
-        self.talker = Talker(self, memory, Skills(memory, clock=tracker.clock, effects=voice.get("effects")), brain, **voice)
+        skills = Skills(memory, clock=tracker.clock, wall=self.toolbox.wall, effects=voice.get("effects"))
+        skills.lists, skills.weather, skills.body, skills.briefing = self.toolbox.lists, self.toolbox.weather, self._with_face, self.briefing
+        self.talker = Talker(self, memory, skills, brain, **voice)
         self.dozing = False                         # fell asleep because nobody was there
         self.ended = lambda: None                   # called when it was told to shut down
         self.waiting = deque(maxlen=20)             # (notice, when it came)
@@ -56,6 +58,10 @@ class Rocky:
             self.talker.typed(text.strip()[:500])
         except queue.Full:
             raise ValueError("Rocky is still answering") from None
+
+    def _with_face(self, use):
+        with self.tracker.lock:
+            return use(self.face)
 
     def _feelings(self):
         with self.tracker.lock:

@@ -30,10 +30,16 @@ def write(file, data):
     spare.replace(file)
 
 
+# What you've told it. "Forget everything about me" empties these.
+PRIVATE = {"notes": [], "lists": {}, "places": {}, "dates": {}, "habits": {}, "nudges": [], "shortcuts": {}, "later": []}
+
+
 class Memory:
     def __init__(self, file):
         self.file = file
-        self.data = {"name": "Rocky", "nicknames": [], "you": "", "facts": [], "volume": 70, "robotic": config.ROBOTIC, **read(file, {})}
+        self.data = {"name": "Rocky", "nicknames": [], "you": "", "facts": [], "volume": 70, "robotic": config.ROBOTIC,
+                     "pace": 1.0, "whisper": False, "talk": "normal", "style": "", "guest": False, "night_sound": "rain",
+                     **{k: type(v)() for k, v in PRIVATE.items()}, **read(file, {})}
 
     def save(self):
         write(self.file, self.data)

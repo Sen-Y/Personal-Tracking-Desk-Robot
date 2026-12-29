@@ -12,6 +12,7 @@ SKY = {0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Cloudy", 45: "Fog"
        73: "Snow", 75: "Heavy snow", 77: "Snow", 80: "Showers", 81: "Showers", 82: "Heavy showers", 85: "Snow showers", 86: "Snow showers",
        95: "Thunderstorm", 96: "Thunderstorm", 99: "Thunderstorm"}
 PLACE = "place.json"
+LAST = "weather.json"                   # the last report, for when there's no internet
 
 
 def set_town(name, get=requests.get):
@@ -37,6 +38,11 @@ class Weather:
     def __init__(self, get=requests.get, clock=time.monotonic):
         self.get, self.clock, self._last = get, clock, None
 
+    def saved(self):
+        """(when, report) from the last time it worked, or None."""
+        last = keep.read(LAST, {})
+        return (last["time"], last["report"]) if {"time", "report"} <= set(last) else None
+
     def now(self):
         if self._last and self.clock() - self._last[0] < 900:
             return self._last[1]
@@ -58,4 +64,5 @@ class Weather:
         except (KeyError, TypeError, ValueError):
             raise NotReady("The weather report didn't make sense.") from None
         self._last = (self.clock(), report)
+        keep.write(LAST, dict(time=time.time(), report=report))
         return report

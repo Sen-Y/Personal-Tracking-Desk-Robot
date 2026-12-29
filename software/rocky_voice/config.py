@@ -28,6 +28,9 @@ WAKE_THRESHOLD = 0.1                    # higher means fewer false wakes, but mo
 WAKE_BOOST = 2.0
 END_OF_SPEECH = 0.6                     # seconds of quiet that mean you've finished
 SLEEP_AFTER = 10 * 60                   # seconds without you
+LATE = (23, 6)                          # quieter between these hours. None turns that off
+LATE_VOLUME = 0.6
+WHISPER = 0.45
 AFTER_SPEAKING = 0.3                    # keep ignoring the mic while the room goes quiet
 
 
