@@ -9,6 +9,7 @@ import numpy as np
 import requests
 
 from . import config, download
+from .net import net
 
 RATE = 16000
 BLOCK = 1600                            # a tenth of a second
@@ -152,16 +153,17 @@ class Words:
         self.names, self.local, self.lock = names, None, threading.Lock()
 
     def read(self, clip):
-        if config.key("GROQ_API_KEY"):
+        if config.key("GROQ_API_KEY") and net.up("groq"):
             try:
                 return self._groq(clip)
             except (requests.RequestException, ValueError, KeyError) as e:
+                net.failed("groq")
                 print("Groq didn't answer, using the offline listener:", type(e).__name__)
         return self._offline(clip)
 
     def _groq(self, clip):
         r = requests.post(
-            "https://api.groq.com/openai/v1/audio/transcriptions", timeout=8,
+            "https://api.groq.com/openai/v1/audio/transcriptions", timeout=(3, 8),
             headers={"Authorization": "Bearer " + config.key("GROQ_API_KEY")},
             files={"file": ("speech.wav", wav(clip, RATE), "audio/wav")},
             data={"model": config.STT, "language": "en", "response_format": "verbose_json", "temperature": "0",

@@ -43,6 +43,15 @@ def words(text):
     return {w.rstrip("s") for w in re.findall(r"[a-z0-9]+", text.lower().replace("'s", ""))} - {w.rstrip("s") for w in SKIP}
 
 
+def tidy(said):
+    """Small letters, no commas, and none of the "could you please" around the order itself."""
+    text = re.sub(r"[^a-z0-9%' -]", " ", said.lower().replace("\u2019", "'"))
+    text = re.sub(r"\bto-do\b", "to do", re.sub(r"\s+", " ", text)).strip()
+    text = re.sub(r"^((please|okay|ok|hey|um|uh|well|so|can you|could you|will you|would you|i want you to|i need you to|i'd like you to) )+", "", text)
+    text = re.sub(r"\b(turn|switch|shut) of\b", r"\1 off", text)          # a common way to mishear it
+    return re.sub(r"( please| for me| now| thanks| thank you)+$", "", text)
+
+
 def listed(items):
     items = list(items)
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
@@ -53,6 +62,9 @@ class Skills:
         self.memory, self.clock, self.wall, self.rng = memory, clock, wall, rng or random.Random()
         self.effects = effects
         self.timers = []                # [when, label, length]
+        self.first = lambda text, said: None        # other things Rocky can do, tried before these
+        self.then = None                # what the next thing you say is the answer to
+        self.clock_sure = lambda: True
         self.unsure = None              # what to do if the next thing you say is "yes"
 
     # --- called by the robot --------------------------------------------------
@@ -60,20 +72,26 @@ class Skills:
         """Timers that have just finished."""
         now = self.clock()
         done, self.timers = [t for t in self.timers if t[0] <= now], [t for t in self.timers if t[0] > now]
-        return [Reply(f"Your {t[1] + ' ' if t[1] else ''}timer is done!", "excited", 0.6, sound="timer_done") for t in done]
+        return [Reply("Focus time is over. Have a break.", "proud", 0.6, screen=("break_time", {}), sound="timer_done") if t[1] == "focus" else
+                Reply(f"Your {t[1] + ' ' if t[1] else ''}timer is done!", "excited", 0.6, sound="timer_done") for t in done]
 
     def answer(self, said):
         """A Reply, or None if this is one for Claude."""
-        text = re.sub(r"[^a-z0-9%' -]", " ", said.lower().replace("\u2019", "'"))
-        text = re.sub(r"\s+", " ", text).strip()
-        text = re.sub(r"^((please|okay|ok|hey|um|uh|well|so|can you|could you|will you|would you) )+", "", text)
-        text = re.sub(r"( please| for me| now| thanks| thank you)+$", "", text)
+        text = tidy(said)
         waiting, self.unsure = self.unsure, None
+        then, self.then = self.then, None
+        if then:
+            if re.fullmatch(r"(no|nope|never ?mind|cancel|forget it|nothing|stop)", text):
+                return Reply("Okay, never mind.", "relieved", 0.3)
+            if reply := then(text):
+                return reply
         if waiting:
             if re.match(r"(yes|yeah|yep|sure|do it|go ahead|confirm)\b", text):
                 return waiting()
             if re.match(r"(no|nope|nah|never ?mind|cancel|don't)\b", text):
                 return Reply("Okay, I left it alone.", "relieved", 0.3)
+        if reply := self.first(text, said):
+            return reply
         for skill in (self._power, self._timer, self._sounds, self._time, self._volume, self._robotic, self._games, self._names, self._remember):
             if reply := skill(text, said.strip().rstrip(".!?")):
                 return reply
@@ -93,7 +111,7 @@ class Skills:
             return Reply(f"Okay, I'll be quiet for {spoken(seconds)}. Alarms and timers still make noise.", "neutral", 0.3, do="hush", seconds=seconds)
         if re.fullmatch(r"(you can (talk|speak)|(talk|speak)|unmute( yourself| your voice)?|stop being quiet|(turn off |end |stop )?(quiet|silent) (mode|time)( off)?)( again)?", t):
             return Reply("I can talk again.", "happy", 0.4, do="unhush")
-        if re.fullmatch(r"(stop|be quiet|quiet|shush|never ?mind|that's all)", t):
+        if re.fullmatch(r"(stop|stop talking|be quiet|quiet|shush|never ?mind|that's all)", t):
             return Reply("", "neutral", 0.2, do="quiet")
 
     def _timer(self, t, said):
@@ -106,7 +124,7 @@ class Skills:
         label = next((g for g in label.groups() if g), "") if label else ""
         if length(label) or label.split(" ")[-1].rstrip("s") in UNITS or label in ("new", "last"):
             label = ""
-        if re.search(r"\b(cancel|stop|delete|clear|remove|end)\b", t):
+        if re.search(r"\b(cancel|stop|delete|clear|remove|end|turn off|switch off)\b", t):
             if not self.timers:
                 return Reply("There's no timer running.", "confused", 0.3)
             chosen = [x for x in self.timers if x[1] == label] if label else self.timers
@@ -135,7 +153,8 @@ class Skills:
     def _time(self, t, said):
         now = self.wall()
         if re.fullmatch(r"(what time is it|what's the time|what is the time|tell me the time|do you know what time it is|time is it)", t):
-            return Reply(f"It's {now.hour % 12 or 12}:{now:%M %p}.", "neutral", 0.4)
+            sure = "" if self.clock_sure() else " But I lost power and couldn't check that online, so it may be wrong."
+            return Reply(f"It's {now.hour % 12 or 12}:{now:%M %p}.{sure}", "neutral" if not sure else "worried", 0.4)
         if re.fullmatch(r"(what|what's|what is)( the)?( day| date)( is it| is today)?( today)?|what's today('s date)?|what is today('s date)?", t):
             return Reply(f"It's {now:%A, %B} {now.day}.", "neutral", 0.4)
 
@@ -151,6 +170,8 @@ class Skills:
         name = sounds.find(ask[3])
         if not name:
             return Reply("I don't have that sound yet.", "sad", 0.4) if ask[2] or ask[4] else None
+        if not self.memory["sounds"]:
+            return Reply("My sound effects are off. Say, turn on the sound effects.", "neutral", 0.4)
         if not self.effects or not self.effects.has(name):
             return Reply("My sound effects aren't installed yet.", "embarrassed", 0.4)
         if sounds.SOUNDS[name][0] == "Background":

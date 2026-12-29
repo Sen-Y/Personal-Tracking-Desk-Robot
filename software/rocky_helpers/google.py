@@ -12,6 +12,8 @@ from email.utils import parseaddr
 
 import requests
 
+from rocky_voice.net import net
+
 from . import keep
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose",
@@ -56,12 +58,15 @@ class Google:
 
     def _call(self, method, url, **more):
         from google.auth.exceptions import RefreshError, TransportError
+        if not net.up("google"):
+            raise NotReady("I can't reach Google while I'm offline.")
         try:
-            answer = self._connect().request(method, url, timeout=15, **more)
+            answer = self._connect().request(method, url, timeout=(4, 15), **more)
         except RefreshError:
             self.session = None
             raise NotReady("My Google sign-in has run out. Please sign in again.") from None
         except (requests.RequestException, TransportError):
+            net.failed("google")
             raise NotReady("I can't reach Google right now.") from None
         if answer.status_code in (401, 403):
             raise NotReady("Google wouldn't let me in. Please check my sign-in and that Gmail and Calendar are switched on for it.")

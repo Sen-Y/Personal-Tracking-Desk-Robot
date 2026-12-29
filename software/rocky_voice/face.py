@@ -30,6 +30,9 @@ class NoFace:
     def stop_alarm(self):
         pass
 
+    def snooze(self):
+        pass
+
 
 class RealFace:
     """The animated face from robot_face, which this never changes."""
@@ -54,6 +57,9 @@ class RealFace:
 
     def rest(self):
         self._do("rest")
+
+    def snooze(self):
+        self._do("snooze")
 
     def stop_alarm(self):
         self._do("stop_alarm")

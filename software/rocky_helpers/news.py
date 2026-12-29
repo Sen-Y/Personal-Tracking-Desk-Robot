@@ -32,6 +32,8 @@ class News:
         self._told, self._mail, self._events = set(), None, []
         self._next = {"mail": 0, "events": 0, "weather": 60}
         self._begun = clock()
+        self.off = lambda what: False                   # says which of mail, calendar and weather are switched off
+        self.events_at = None
         self._rain_day = None
         self._problems = {}
 
@@ -51,15 +53,24 @@ class News:
             if self.clock() - self._begun >= self._next[what]:
                 self._next[what] = self.clock() - self._begun + every
                 try:
+                    if self.off({"events": "calendar"}.get(what, what)):
+                        self._events = [] if what == "events" else self._events
+                        self._problems.pop(what, None)
+                        continue
                     found += job() or []
                     self._problems.pop(what, None)
                 except NotReady as problem:
                     self._problems[what] = str(problem)
         return found + self._soon()
 
+    def plans(self, day):
+        """The day's events from the last look at the calendar."""
+        return [e for e in self._events if e["start"].date() == day and e["start"] > self.wall()]
+
     def _fetch_events(self):
         if self.google:
-            self._events = [e for e in self.google.events(self.wall(), self.wall() + timedelta(hours=2)) if not e["all_day"]]
+            self._events = [e for e in self.google.events(self.wall(), self.wall() + timedelta(days=2), 50) if not e["all_day"]]
+            self.events_at = self.wall()
 
     def _soon(self):
         found = []

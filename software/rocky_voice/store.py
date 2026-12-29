@@ -33,7 +33,7 @@ def write(file, data):
 class Memory:
     def __init__(self, file):
         self.file = file
-        self.data = {"name": "Rocky", "nicknames": [], "you": "", "facts": [], "volume": 70, "robotic": config.ROBOTIC, **read(file, {})}
+        self.data = {"name": "Rocky", "nicknames": [], "you": "", "facts": [], "volume": 70, "robotic": config.ROBOTIC, "sounds": True, **read(file, {})}
 
     def save(self):
         write(self.file, self.data)

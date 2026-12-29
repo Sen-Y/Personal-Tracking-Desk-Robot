@@ -8,6 +8,7 @@ from pathlib import Path
 
 FILE = Path(os.environ.get("ROCKY_SETTINGS", Path.home() / ".config" / "rocky" / "settings.json"))
 MODES = ("face", "clock", "full_clock", "alarm_clock")
+DAYS = ("daily", "weekdays", "once")
 STYLES = ("digital", "analog", "minimal")
 
 
@@ -20,6 +21,7 @@ class Settings:
                                      #   alarm_clock  big time with the date and the next alarm
     clock_style: str = "digital"     # for the clock beside the eyes
     alarm: str = ""                  # rings every day at this time, such as "07:00". Empty means off
+    alarm_days: str = "daily"        # daily, weekdays, or once: after ringing it clears itself
     brightness: float = 1.0          # 0 is off, 1 is full
     sleep_brightness: float = 0.25   # used while asleep. 0 turns the screen black
     sleep_from: str = ""             # such as "22:30". Empty means no bedtime
@@ -35,6 +37,8 @@ class Settings:
                 raise ValueError("mode is one of " + ", ".join(MODES))
             if name == "clock_style" and value not in STYLES:
                 raise ValueError("clock_style is one of " + ", ".join(STYLES))
+            if name == "alarm_days" and value not in DAYS:
+                raise ValueError("alarm_days is one of " + ", ".join(DAYS))
             if "brightness" in name and (isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1):
                 raise ValueError(f"{name} goes from 0 to 1")
             if name in ("alarm", "sleep_from", "sleep_to") and value and not (isinstance(value, str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value)):

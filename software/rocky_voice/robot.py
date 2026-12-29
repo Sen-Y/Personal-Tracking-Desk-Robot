@@ -13,6 +13,7 @@ from .reply import Reply
 from .robotize import robotize
 from .sounds import FEELING
 
+NOTHING = Reply("", do="nothing")        # it was dealt with, and there's nothing to say
 ASLEEP, AWAKE, MIC_OFF = "asleep", "awake", "mic off"
 HARDER = re.compile(r"\b(?:please )?think (?:harder|hard|carefully|deeply|more)(?: about (?:this|that|it)(?: one)?)?\b[,.:]?\s*(?:and )?", re.I)
 
@@ -26,6 +27,7 @@ class Robot:
         self.running.set()
         self.shutdown = False
         self.effects, self.chirped = effects, -config.CHIRP_GAP
+        self.voice_off = False          # quiet until told otherwise
         self.quiet_until = 0            # no voice or noises before this, except alarms and timers
         self.background = None          # (sound name, when to end or 0)
         self.hush, self.player = threading.Event(), None
@@ -79,7 +81,7 @@ class Robot:
     def effect(self, name, volume=0.7, stop=None):
         """Play one. Rocky ignores the microphone until it's over. False if it couldn't."""
         found = self.effects.get(name) if self.effects else None
-        if not found or (self.quiet() and name not in ("alarm", "timer_done")):
+        if not found or ((self.quiet() or not self.memory["sounds"]) and name not in ("alarm", "timer_done")):
             return False
         if resume := bool(self.player):
             self._pause()
@@ -91,7 +93,7 @@ class Robot:
         return True
 
     def quiet(self):
-        return self.clock() < self.quiet_until
+        return self.voice_off or self.clock() < self.quiet_until
 
     def _resume(self):
         """Start or carry on with the background sound."""
@@ -199,13 +201,15 @@ class Robot:
                 self.speak([Reply("Yes?", "curious", 0.5)], keep=True)
             return
         text = named
-        reply = self.skills.answer(text)
-        if reply:
+        reply = self.skills.answer(text) or self.without_brain(text)
+        if reply is NOTHING:
+            pass
+        elif reply:
             if reply.do == "quiet":
                 self.background = None
             if reply.do == "unhush":
-                self.quiet_until = 0
-            self.speak([reply])
+                self.quiet_until, self.voice_off = 0, False
+            self.speak([reply], loud=reply.loud)
             if reply.do == "hush":
                 self.quiet_until = self.clock() + reply.seconds
             if reply.do == "background":
@@ -228,6 +232,10 @@ class Robot:
             self.speak(self.brain.ask(question, harder), thinking=True)
         if self.state == AWAKE:
             self.face.show("listening")
+
+    def without_brain(self, text):
+        """A chance to answer without Claude, for when it can't be reached. Gives a Reply, NOTHING or None."""
+        return None
 
     def _do(self, what):
         if what == "sleep":
@@ -273,8 +281,35 @@ class Robot:
         while self.face.ringing() and self.running.is_set() and not self.stop.is_set():
             if not self.effect("alarm"):            # the sound files aren't installed
                 self.speaker.play(*beeps(), max(60, self.memory["volume"]), self.stop)
-        self.face.stop_alarm()
+            self._stop_by_voice()
+        if self.face.ringing():
+            self.face.stop_alarm()
         self._resume()
+
+    def _stop_by_voice(self, wait=2.5):
+        """Between two rings, listen for "stop" or "snooze". Not with the microphone off."""
+        if not (self.mic and self.listener and self.words) or self.state == MIC_OFF or self.stop.is_set():
+            return
+        self._fresh()
+        until, latest = time.monotonic() + wait, time.monotonic() + 6
+        while time.monotonic() < min(until, latest) and self.face.ringing() and self.running.is_set() and not self.stop.is_set():
+            block = self.mic.read()
+            if block is None:
+                continue
+            clip = self.listener.heard(block)
+            if self.listener.talking:
+                until = time.monotonic() + 1
+            if clip is not None:
+                said = self.words.read(clip).lower()
+                print(f"You: {said}", flush=True)
+                if re.search(r"\b(snooze|more minutes|later)\b", said):
+                    self.face.snooze()
+                    self.stop.set()
+                elif re.search(r"\b(stop|off|okay|ok|awake|i'm up|enough|quiet|shut up|cancel|thanks|thank you)\b", said):
+                    self.stop.set()
+                if self.stop.is_set():
+                    return
+                until = time.monotonic() + 1.5      # that wasn't it, so give them another go
 
     def listen(self):
         """The main loop with a microphone."""

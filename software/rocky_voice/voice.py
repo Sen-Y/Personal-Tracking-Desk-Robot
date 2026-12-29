@@ -11,6 +11,7 @@ import numpy as np
 import requests
 
 from . import config, download
+from .net import net
 
 
 def samples(data):
@@ -32,7 +33,7 @@ class Voice:
                 self.last = "saved"
                 return samples(saved.read_bytes())
             # Counted before asking, so the count can only be too high, never too low.
-            if self.usage.take("google_letters", len(text.encode()), config.GOOGLE_LIMIT):
+            if net.up("voice") and self.usage.take("google_letters", len(text.encode()), config.GOOGLE_LIMIT):
                 try:
                     data = self._google(text)
                     if keep:
@@ -41,15 +42,16 @@ class Voice:
                     self.last = "google"
                     return samples(data)
                 except (requests.RequestException, ValueError, KeyError, wave.Error, EOFError) as e:
+                    net.failed("voice")
                     print("Google's voice didn't answer, using Piper:", type(e).__name__, getattr(getattr(e, "response", None), "status_code", ""))
-            else:
+            elif net.up("voice"):
                 print("Close to Google's free amount for this month, using Piper.")
         self.last = "piper"
         return self._piper(text)
 
     def _google(self, text):
         r = requests.post(
-            "https://texttospeech.googleapis.com/v1/text:synthesize", timeout=8,
+            "https://texttospeech.googleapis.com/v1/text:synthesize", timeout=(3, 8),
             headers={"X-Goog-Api-Key": config.key("GOOGLE_TTS_KEY")},
             json={"input": {"text": text}, "voice": {"languageCode": config.VOICE[:5], "name": config.VOICE},
                   "audioConfig": {"audioEncoding": "LINEAR16", "sampleRateHertz": 24000}})

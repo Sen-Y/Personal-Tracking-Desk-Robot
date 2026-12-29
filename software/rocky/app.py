@@ -12,16 +12,25 @@ from robot_face.faces import FACES
 from rocky_helpers import Toolbox
 from rocky_helpers.google import NotReady
 from rocky_helpers.news import News, Notice, clock_time
+from rocky_helpers.talk import another_way
+from rocky_helpers.toolbox import text, tool
+from rocky_helpers.wishes import Wishes
 from rocky_mind import Mind
 from rocky_voice import config
 from rocky_voice.brain import Brain
 from rocky_voice.button import connect
+from rocky_voice.chat import Chat
+from rocky_voice.net import net
 from rocky_voice.skills import Skills
+from rocky_voice.robot import MIC_OFF
 from rocky_voice.store import Memory, Usage
 
+from .chores import Chores
+from .switches import Switches
 from .talker import Talker
 
 BUSY = ("sleeping", "listening", "thinking", "speaking", "processing", "error")
+WISH_SEARCHES = 5                       # a day, at about a cent or two each
 ALONE = 10 * 60                         # seconds without you before it dozes off
 GREETINGS = ("hello", "back", "welcome_back", "missed_you", "good_morning")
 TESTS = [("missed_you", "Come back after hours"), ("praise", "Be nice"), ("insult", "Be mean"), ("sorry", "Say sorry"),
@@ -42,6 +51,16 @@ class Rocky:
         memory, usage = voice.pop("memory", None) or Memory(config.HOME / "memory.json"), voice.pop("usage", None) or Usage(config.HOME / "usage.json")
         brain = Brain(memory, usage, client, self.toolbox, self._feelings)
         self.talker = Talker(self, memory, Skills(memory, clock=tracker.clock, effects=voice.get("effects")), brain, **voice)
+        self.wishes = Wishes(self.toolbox.wall)
+        self.switches, self.chores = Switches(self), Chores(self)
+        skills = self.talker.skills
+        self.smalltalk = Chat(skills.rng, lambda: self.face.mood)
+        skills.first = lambda words, said: self.switches.answer(words) or self.chores.answer(words, said)
+        skills.wall, skills.clock_sure = self.toolbox.wall, config.clock_sure
+        self.news.off = lambda what: not self.switches.allowed({"mail": "email"}.get(what, what))
+        self.face.changed = self.face.settings.save
+        self._give_claude_tools()
+        self._searching, self._search_at = False, 0.0
         self.dozing = False                         # fell asleep because nobody was there
         self.ended = lambda: None                   # called when it was told to shut down
         self.waiting = deque(maxlen=20)             # (notice, when it came)
@@ -61,15 +80,58 @@ class Rocky:
         with self.tracker.lock:
             return self.mind.describe()
 
+    def _give_claude_tools(self):
+        """So a loose sentence still works, and nothing Rocky can't do is forgotten."""
+        names = ", ".join(self.switches.all)
+        self.toolbox.extra = {
+            "switch": (tool("switch", f"Turn a part of yourself on or off, or see what is on. Parts: {names}.", part=text("One of the parts, or 'all' with 'check'"),
+                            to=text("on, off or check")), self._claude_switch),
+            "set_alarm": (tool("set_alarm", "Set the alarm clock that wakes the person.", time=text("24-hour, such as 07:30"), days=text("once, daily or weekdays")), self._claude_alarm),
+            "add_to_update_list": (tool("add_to_update_list", "Write down something the person asked you to do that none of your tools can do, so it can be built into you later. Not for questions you can simply answer.",
+                                        wish=text("What they wanted, in a few words")), self._claude_wish),
+            "read_update_list": (tool("read_update_list", "Read the list of things you couldn't do, with any other ways found."), lambda: self.wishes.page()),
+        }
+
+    def _claude_switch(self, part, to):
+        if to == "check":
+            return {s["name"]: "on" if s["on"] else "off" for s in self.switches.report()}
+        s = self.switches.find(part.lower())
+        if not s or to not in ("on", "off"):
+            raise ValueError("use one of the parts, and on, off or check")
+        if s.ready():
+            raise ValueError(s.ready())
+        if (s.careful and to == "on") or self.toolbox.private:       # an email must not be able to open the camera
+            return self.toolbox._hold(f"Turn {to} the {s.name}?", lambda: self.switches.flip(s.name, to == "on"), f"Okay, {s.name} {to}.")
+        self.switches.flip(s.name, to == "on")
+        return "Done."
+
+    def _claude_alarm(self, time, days):
+        with self.tracker.lock:
+            if not time:
+                raise ValueError("say what time")
+            self.face.settings.change(alarm=time, alarm_days=days)
+            self.face.settings.save()
+            self.face.alarm_changed()
+        return "Set."
+
+    def _claude_wish(self, wish):
+        self.wishes.add(wish, private=bool(self.toolbox.private))
+        return ("Written down. Say so in a few words, never pretend you did it, and give them another way: do or offer the nearest thing your tools can do, "
+                "or use look_up once to find an easy free way they can do it themselves.")
+
     # --- news ---------------------------------------------------------------------------
     def tell(self, notice):
+        if not notice.urgent and not self.switches.allowed("news"):
+            return
         self.waiting.append((notice, self.tracker.clock()))
 
     def step(self):
         """Show the next piece of news when somebody is there to see it. Call a few times a second."""
         now, chosen = self.tracker.clock(), None
         with self.tracker.lock:
-            here = self.mind.present or bool(self.tracker.camera_problem)
+            here = self.mind.present or bool(self.tracker.camera_problem) or not self.tracker.watching
+            self.switches.tick()
+            self.chores.tick()
             self._doze(here, now)
             for item in list(self.waiting):
                 notice, came = item
@@ -94,12 +156,43 @@ class Rocky:
                     self.waiting.append((Notice(notice.card, dict(notice.data, when="earlier"), f"While you were away: {notice.say}",
                                                 notice.seconds, notice.feeling, notice.private), now))
                 break
-        if chosen:
+        if here and not self.face.asleep and net.up("claude"):
+            self._catch_up(now)
+        if chosen and say:
             self.talker.announce(say, chosen.feeling, chosen.urgent)     # reminders you set are said even in quiet time
+
+    def _catch_up(self, now):
+        """Back online: answer what had to wait, and look for other ways to do what Rocky couldn't."""
+        t = self.talker
+        if t.busy or not t.errands.empty() or not self.face.free or self.waiting or t.quiet() or t.state == MIC_OFF:
+            return
+        if self.wishes.questions and t.brain.ready():
+            if question := self.wishes.next_question():
+                t.errands.put(lambda: t.answer_later(question))
+        elif now >= self._search_at and not self._searching and self.wishes.unsearched() and self.switches.allowed("web search") and t.brain.ready():
+            self._search_at = now + 60
+            if t.brain.usage.take("wish searches", 1, WISH_SEARCHES, every="day"):
+                self._searching = True
+                threading.Thread(target=self._search, args=(self.wishes.unsearched(),), daemon=True).start()
+
+    def _search(self, wish):
+        try:
+            now, build = another_way(self.talker.brain.client, config.FAST, wish["text"])
+            self.wishes.note(wish, now or wish.get("instead", ""), build)
+            if now:
+                self.tell(Notice("todo", dict(items=[(wish["text"], False)]), f"I found another way to {wish['text']}. {now}", 12, "proud", False))
+        except Exception as problem:                # try again later, with nothing lost
+            self._search_at = self.tracker.clock() + 1800
+            self.tracker.note(f"Couldn't look for another way: {type(problem).__name__}")
+        finally:
+            self._searching = False
+
+    def _net_changed(self, up):
+        self.tracker.note("Back online" if up else "Offline: everything on board still works" if net.allowed else "Offline mode: nothing leaves Rocky")
 
     def _doze(self, here, now):
         """Fall asleep after a while alone. Seeing you ends it, unless you or the clock said to sleep."""
-        if here or self.talker.busy or self.talker.background or self.face.ringing:
+        if here or not self.switches.allowed("dozing") or self.talker.busy or self.talker.background or self.face.ringing:
             self._alone_since = now
         if not self.face.asleep:
             self.dozing = False
@@ -112,7 +205,7 @@ class Rocky:
             self.dozing = False
             self.face.wake()
             self.mind.roused()
-        if event == "good_morning":
+        if event == "good_morning" and self.switches.allowed("morning briefing"):
             threading.Thread(target=self._briefing, daemon=True).start()    # fetching must not hold up the head
 
     def _briefing(self):
@@ -163,6 +256,15 @@ class Rocky:
             if value not in ("", "m") or (value == "m" and not self.talker.aloud):
                 raise ValueError("Rocky has no such button")
             self.talker.press(value)
+        elif what == "switch":
+            if not (isinstance(value, list) and len(value) == 2 and value[0] in self.switches.all and isinstance(value[1], bool)):
+                raise ValueError("There is no such switch")
+            if reason := self.switches.all[value[0]].ready():
+                raise ValueError(reason)
+            self.switches.flip(*value)
+        elif what == "learned":
+            if not isinstance(value, str) or not self.wishes.remove(value):
+                raise ValueError("That isn't on the update list")
         elif what == "feel":
             if value not in dict(TESTS):
                 raise ValueError("Rocky doesn't know that reaction")
@@ -174,8 +276,12 @@ class Rocky:
             if not isinstance(value, dict):
                 raise ValueError("settings needs names and values")
             with self.tracker.lock:
+                if "alarm" in value and "alarm_days" not in value:
+                    value = dict(value, alarm_days="daily")     # the page says nothing about once
                 self.face.settings.change(**value)
                 self.face.settings.save()
+                if "alarm" in value:
+                    self.face.alarm_changed()
         else:
             raise ValueError("I don't know how to do that")
 
@@ -183,11 +289,16 @@ class Rocky:
         with self.tracker.lock:
             s = self.face.settings
             return dict(mood=self.mind.report(), chat=list(self.chat), reactions=TESTS, news=self.news.problem, ears=self.talker.ears, ringing=self.face.ringing, busy=self.talker.busy,
-                        settings=dict(mode=s.mode, alarm=s.alarm, brightness=s.brightness))
+                        switches=self.switches.report(), updates=[w["text"] for w in self.wishes.items], update_page=self.wishes.page(), online=net.up(), waiting=len(self.wishes.questions),
+                        settings=dict(mode=s.mode, alarm=s.alarm, alarm_days=s.alarm_days, brightness=s.brightness))
 
     # --- running ------------------------------------------------------------------------------
     def start(self):
         self._running = True
+        net.changed.append(self._net_changed)
+        net.watch(lambda: self._running)
+        if not config.clock_sure():
+            self.tracker.note("The clock may be wrong until Rocky has been online")
         self._head = connect(self.talker)           # the touch spot, on a Pi. Kept, or it stops working
         self.news.run(self.tell, lambda: self._running)
         self._threads = [threading.Thread(target=job, daemon=True) for job in (self._loop, self._talk)]

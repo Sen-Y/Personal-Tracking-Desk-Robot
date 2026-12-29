@@ -32,7 +32,7 @@ One spot on top of the head: a touch sensor (the plan) or a push button. **Tap**
 
 | Works offline | Needs internet |
 |---|---|
-| Wake phrase, sound effects, robot effect, timers, clock, volume, dice, coin, games, names, memory | Answers to open questions (Claude) |
+| Wake phrase, sound effects, robot effect, timers, clock, volume, dice, coin, games, names, memory. The [whole Rocky](../README.md#without-internet) does much more | Answers to open questions (Claude) |
 | Backup listening (Moonshine) and backup voice (Piper) | Better listening (Groq) and Fenrir's voice (Google) |
 
 Without a key or a connection it uses the backup by itself.
@@ -52,6 +52,11 @@ Names, memories, usage counts and sounds are in the same private place. Ask "wha
 ## Things to say
 
 - "Set a pasta timer for ten minutes", "how long is left", "cancel the timer"
+- With the whole Rocky (`python -m rocky --voice`):
+  - "Wake me up at 7:30", "set an alarm for six on weekdays", "when is my alarm?", and "stop" or "snooze" between two rings
+  - "Remind me to call Sam at four", "what are my reminders?", "add milk, eggs and bread to my shopping list", "tick off the milk"
+  - "Start a stopwatch", "focus for 25 minutes", "what's 15 percent of 80?", "how many cups in a liter?", "what time is it in Tokyo?", "how many days until Christmas?"
+  - "Make it brighter", "show me the big clock", "look left", "show me a happy face", "can you see me?", "what can you do?"
 - "Play a drumroll", "make a cat noise", "play rain for twenty minutes", "stop the rain", "what sounds can you make?"
 - "Your new nickname is Sparky", "change your name to Pebbles", "my name is ..."
 - "Remember that ...", "think harder about that"

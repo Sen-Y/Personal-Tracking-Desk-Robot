@@ -4,6 +4,8 @@ from datetime import datetime
 
 import requests
 
+from rocky_voice.net import net
+
 from . import keep
 from .google import NotReady
 
@@ -11,7 +13,7 @@ SKY = {0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Cloudy", 45: "Fog"
        56: "Icy drizzle", 57: "Icy drizzle", 61: "Light rain", 63: "Rain", 65: "Heavy rain", 66: "Icy rain", 67: "Icy rain", 71: "Light snow",
        73: "Snow", 75: "Heavy snow", 77: "Snow", 80: "Showers", 81: "Showers", 82: "Heavy showers", 85: "Snow showers", 86: "Snow showers",
        95: "Thunderstorm", 96: "Thunderstorm", 99: "Thunderstorm"}
-PLACE = "place.json"
+PLACE, LAST = "place.json", "weather.json"
 
 
 def set_town(name, get=requests.get):
@@ -25,11 +27,14 @@ def set_town(name, get=requests.get):
 
 
 def _ask(get, url, params):
+    if not net.up("weather"):
+        raise NotReady("I can't get the weather while I'm offline.")
     try:
-        answer = get(url, params=params, timeout=10)
+        answer = get(url, params=params, timeout=(4, 10))
         answer.raise_for_status()
         return answer.json()
     except (requests.RequestException, ValueError):
+        net.failed("weather")
         raise NotReady("I can't get the weather right now.") from None
 
 
@@ -58,4 +63,16 @@ class Weather:
         except (KeyError, TypeError, ValueError):
             raise NotReady("The weather report didn't make sense.") from None
         self._last = (self.clock(), report)
+        keep.write(LAST, dict(report, at=time.time()))
         return report
+
+    def last(self):
+        """The newest report, however old, with the hours since then: for when there's no internet."""
+        try:
+            return self.now(), 0
+        except NotReady:
+            saved = keep.read(LAST, {})
+            hours = (time.time() - saved["at"]) / 3600 if saved.get("at") else 1e9
+            if saved.get("town") != keep.read(PLACE, {}).get("name") or not 0 <= hours < 48:
+                raise
+            return saved, hours

@@ -30,13 +30,23 @@ def pieces(client, toolbox, messages, system, **request):
     return "too_long"
 
 
-def search(client, model, question):
+def another_way(client, model, wish):
+    """Look for how the person could get something done that Rocky can't. Gives (for now, how to build it)."""
+    text = search(client, model, wish, 'A small home-made desk robot (Raspberry Pi 4, camera, microphone, speaker, small screen, Python) can\'t do what the message asks yet. '
+                  "Search the web, then answer in exactly two lines of plain words, without links or symbols. "
+                  "NOW: the easiest free way the person can get it done themselves today, in at most 30 words. "
+                  "BUILD: the free service or library that would let the robot do it, in at most 40 words.")
+    now, _, build = text.partition("BUILD:")
+    return now.replace("NOW:", "").strip(), build.strip()
+
+
+def search(client, model, question, rules="Search the web, then answer in at most 80 plain words with the key facts and dates. Say so if you can't find it."):
     """Look something up in a separate conversation that knows nothing about you. About one cent a search."""
     messages = [{"role": "user", "content": question}]
     for _ in range(3):
         message = client.messages.create(
             model=model, max_tokens=4000, messages=messages, output_config={"effort": "low"},
-            system="Search the web, then answer in at most 80 plain words with the key facts and dates. Say so if you can't find it.",
+            system=rules,
             tools=[{"type": "web_search_20250305", "name": "web_search", "max_uses": 2}])
         if message.stop_reason != "pause_turn":
             break

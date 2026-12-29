@@ -42,6 +42,20 @@ class Lists:
             self._save()
             return best["text"]
 
+    def clear(self):
+        with self.lock:
+            self.todos = []
+            self._save()
+
+    def cancel(self, text=""):
+        """Drop the reminders matching these words, or all of them. Gives what was dropped."""
+        wanted = set(text.lower().split())
+        with self.lock:
+            gone = [r for r in self.reminders if wanted <= set(r["text"].lower().split())]
+            self.reminders = [r for r in self.reminders if r not in gone]
+            self._save()
+            return gone
+
     def remind(self, text, when):
         if when <= self.wall():
             raise ValueError("that time has already passed")

@@ -20,6 +20,8 @@ class Reply:
     sound: str = ""                     # a sound effect to play first
     seconds: float = 0                  # how long a background sound or quiet time lasts
 
+    loud: bool = False                  # said even in quiet time
+
     def __post_init__(self):
         self.emotion = self.emotion if self.emotion in EMOTIONS else "neutral"
         self.intensity = min(max(float(self.intensity), 0.0), 1.0)
