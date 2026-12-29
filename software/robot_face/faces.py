@@ -78,5 +78,6 @@ FACES = {
     "costume_low": pair(OPEN.but(dy=22, din=16), move="bob"),
     "red_error": pair(Eye(kind="cross", dy=-14), move="glitch", follow=0, colour="red"),
     "night": pair(OPEN, colour="night"),
+    "night_rest": pair(Eye(kind="rest"), move="sleep", follow=0, colour="night"),
 }
-HIDDEN = {"attentive", "resting", "waking_up", "costume_low", "red_error", "night"}
+HIDDEN = {"attentive", "resting", "waking_up", "costume_low", "red_error", "night", "night_rest"}

@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Rocky's faces</title>
-<meta name="claude:search" content="Preview of every animated screen for Rocky, a small desk robot: 39 emotions, Wi-Fi setup, alert cards, clocks, games and status screens. Tap one to watch it on a drawing of the robot's head, or drag on the screen to make its eyes follow. Dark navy with white dot-matrix eyes and orange touches. Also known as a robot face viewer or animation gallery.">
+<meta name="claude:search" content="Preview of every animated screen for Rocky, a small desk robot: 39 emotions, clock and sleep modes, a brightness slider, Wi-Fi setup, alert cards, clocks, games and status screens. Tap one to watch it on a drawing of the robot's head, or drag on the screen to make its eyes follow. Dark navy with white dot-matrix eyes and orange touches. Also known as a robot face viewer or animation gallery.">
 <link href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@400;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#0b1220;--panel:#141d30;--line:#34465f;--ink:#fff;--cream:#ebe5d8;--soft:#aab4c3;--orange:#e2784f}
@@ -15,13 +15,14 @@ body{margin:0;background:var(--bg);color:var(--cream);font:17px/1.5 "Roboto Cond
 #head{position:relative;background:#ebe5d8;border-radius:34px;padding:20px 22px;box-shadow:inset 0 -10px 0 #cfc7b6}
 #head::before{content:"";position:absolute;left:50%;top:7px;width:9px;height:9px;margin-left:-4px;border-radius:50%;background:#0b1220}
 #visor{background:#060b16;border-radius:18px;padding:10px}
-canvas{display:block;width:100%;aspect-ratio:320/170;border-radius:8px;background:#0b1220;touch-action:none;cursor:crosshair}
+canvas{transition:filter .6s;display:block;width:100%;aspect-ratio:320/170;border-radius:8px;background:#0b1220;touch-action:none;cursor:crosshair}
 h1{font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 4px}
 #stage p{margin:0 0 14px;max-width:44ch}
 .row{display:flex;flex-wrap:wrap;gap:8px}
 button{font:700 16px/1.2 "Roboto Condensed",Arial,sans-serif;min-height:44px;border:0;border-radius:10px;padding:8px 14px;background:#0b1220;color:#fff;cursor:pointer}
 button[aria-pressed=true]{background:#fff;color:#0b1220}
 button:focus-visible,canvas:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.dim{display:flex;align-items:center;gap:12px;margin-top:10px;font-weight:700}.dim input{flex:1;max-width:260px;height:44px;margin:0;accent-color:#0b1220}
 #levels[hidden]{display:none}#levels{margin-top:8px}
 h2{font-size:28px;line-height:1.1;color:#fff;margin:34px 0 12px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
@@ -38,10 +39,11 @@ footer{color:var(--soft);padding-block:34px 44px;max-width:70ch}
 <div><h1 id="name" aria-live="polite">Hi, I'm Rocky</h1>
 <p>Pick a face below, or move across the screen and my eyes will follow you.</p>
 <div class="row"><button id="prev">Previous</button><button id="next">Next</button><button id="all" aria-pressed="false">Play all</button><button id="follow" aria-pressed="true">Follow me</button></div>
+<label class="dim">Brightness<input id="dim" type="range" min="0" max="100" value="100"></label>
 <div class="row" id="levels" hidden><button data-l="low" aria-pressed="false">Low</button><button data-l="" aria-pressed="true">Normal</button><button data-l="urgent" aria-pressed="false">Urgent</button></div>
 </div></div></section>
 <main class="wrap" id="list"></main>
-<footer class="wrap">These are the exact frames Rocky's own code draws. Here every face starts from neutral and returns to it; on the robot, one can melt straight into the next. Names, times and weather on the cards are samples, and the Wi-Fi code is a demo that connects to nothing.</footer>
+<footer class="wrap">These are the exact frames Rocky's own code draws. Here every face starts from neutral and returns to it; on the robot, one can melt straight into the next. Times, names and weather are samples; on the robot the clocks show the real time, and the Wi-Fi code is a demo that connects to nothing.</footer>
 <script src="clips.js"></script>
 <script>
 {
@@ -65,6 +67,9 @@ function sheet(file){
  }
  return sheets.get(file);
 }
+let awakeDim=100,sleepDim=25,asleep=false;
+function dim(){$('dim').value=asleep?sleepDim:awakeDim;$('screen').style.filter=`brightness(${$('dim').value/100})`}
+$('dim').oninput=e=>{if(asleep)sleepDim=+e.target.value;else awakeDim=+e.target.value;dim()};
 let gaze=null;sheet('gaze').then(i=>gaze=i);
 const draw=(img,n,cols)=>ctx.drawImage(img,n%cols*W,Math.floor(n/cols)*H,W,H,0,0,W,H);
 
@@ -76,10 +81,10 @@ async function choose(n){
  const me=wanted={file};const img=await sheet(file);
  if(me!==wanted)return;
  if(!img){$('name').textContent="That one didn't load. Tap it again.";return}
- me.img=img;me.loop=it.loop;leaving=!!now;
+ asleep=it.sleep;dim();me.img=img;me.loop=it.loop;leaving=!!now;
  const nxt=items[(at+1)%items.length];if(playing)sheet(nxt.name);
 }
-function follow(){wanted=null;at=-1;playing=false;leaving=!!now;$('all').setAttribute('aria-pressed',false);$('follow').setAttribute('aria-pressed',true);$('levels').hidden=true;$('name').textContent="Hi, I'm Rocky";
+function follow(){asleep=false;dim();wanted=null;at=-1;playing=false;leaving=!!now;$('all').setAttribute('aria-pressed',false);$('follow').setAttribute('aria-pressed',true);$('levels').hidden=true;$('name').textContent="Hi, I'm Rocky";
  document.querySelectorAll('.grid button').forEach(b=>b.setAttribute('aria-current',false))}
 
 function step(t){

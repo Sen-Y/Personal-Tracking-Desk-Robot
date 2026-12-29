@@ -15,12 +15,34 @@ python -m robot_face
 Left and right arrows change the face, up and down jump between sections, 1 / 2 / 3 set how urgent a card is, space blinks, A plays everything, and the eyes follow the mouse.
 Start on a certain one with `python -m robot_face timer`.
 
+## Clock, alarm and sleep
+
+Everything here is off until you turn it on, and is remembered in `~/.config/rocky/settings.json`.
+
+| Key | What it does |
+|---|---|
+| C | Change mode: face, small eyes with a clock, full-screen clock, alarm clock |
+| V | Style of the clock beside the eyes: digital, analog, minimal |
+| - and + | Brightness. While asleep, this changes the sleeping brightness instead |
+| Z | Sleep or wake. Sleep dims the screen and closes the eyes |
+| T, S, shift+S | Try the alarm, snooze 9 minutes, stop |
+| R | Go to the resting screen |
+
+The file also takes `alarm` (such as `"07:00"`, every day), and `sleep_from` and `sleep_to` for dimming by itself at night. `sleep_brightness` can be 0 for a black screen. The alarm shows on the screen at full brightness, even during sleep, but has no sound yet: play one while `face.ringing` is true.
+
+```python
+face.settings.change(mode="alarm_clock", alarm="07:00", sleep_from="22:30", sleep_to="07:00")
+face.settings.save()
+```
+
+On the real screen, dimming the picture still leaves some glow from the backlight. When the screen is wired up, set the backlight from `face.brightness` and `face.dim_picture = False`.
+
 ## Use it from other code
 
 ```python
 from robot_face import RobotFace
 
-face = RobotFace()
+face = RobotFace()                 # or RobotFace(settings=Settings.load()) from robot_face.settings
 face.show("happy", seconds=2)      # goes back to neutral by itself
 face.show("event", time="10:30", title="Standup", when="in 10 min", level="urgent")
 face.look_at(0.5, 0)               # follow a person: -1 to 1, right and down are positive

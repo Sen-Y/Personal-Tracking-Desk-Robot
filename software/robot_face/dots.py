@@ -156,7 +156,7 @@ class Canvas:
         ok = (rr >= 0) & (rr < self.cells.shape[0]) & (cc >= 0) & (cc < self.cells.shape[1])
         self.cells[rr[ok], cc[ok]] = _INDEX[colour]
 
-    def image(self):
+    def image(self, brightness=1.0):
         """The finished 320 x 170 picture."""
         rgb = _PALETTE[self.cells][self._row][:, self._col]
         rgb[self._gap] = BACKGROUND
@@ -174,4 +174,6 @@ class Canvas:
             else:
                 box, radius, outline, fill, thick = a
                 draw.rounded_rectangle([round(v) for v in box], radius, colour(fill), colour(outline), thick)
+        if brightness < 1:
+            picture = picture.point([round(v * brightness) for v in range(256)] * 3)
         return picture

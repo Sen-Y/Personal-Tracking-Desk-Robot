@@ -39,15 +39,17 @@ def save(frames, name, cols=COLS):
     sheet = Image.new("RGB", (cols * W, -(-len(frames) // cols) * H))
     for i, frame in enumerate(frames):
         sheet.paste(frame, (i % cols * W, i // cols * H))
-    sheet.save(OUT / f"{name}.webp", lossless=True, method=1)
+    sheet.save(OUT / f"{name}.webp", lossless=True, method=0)
 
 
 def clip(job):
     name, level = job
     clock, face = film()
     data = {"level": level} if level else {}
-    if name.startswith("clock"):
-        data["now"] = datetime(2026, 1, 1, 10, 30)
+    if name in demo.CLOCK:
+        data.update(now=datetime(2026, 1, 1, 22, 38), alarm="07:00")
+        if name == "alarm":
+            data["now"] = datetime(2026, 1, 1, 7, 0)
     seconds = SCREENS[name].loop if name in SCREENS else 3.0
     loop = round(seconds * FPS)
     clock.now = 1.0
@@ -94,7 +96,7 @@ if __name__ == "__main__":
         look.get()
     names = [n for _, group in demo.SECTIONS for n in group]
     save([done[n][1] for n in names], "stills", 8)
-    index = [dict(title=t, items=[dict(name=n, title=demo.title(n), still=names.index(n), card=n in CARDS, loop=done[n][0]["loop"]) for n in group])
+    index = [dict(title=t, items=[dict(name=n, title=demo.title(n), still=names.index(n), card=n in CARDS, sleep="sleep" in n, loop=done[n][0]["loop"]) for n in group])
              for t, group in demo.SECTIONS]
     page = (ROOT / "preview" / "page.html").read_text()
     (ROOT / "preview" / "index.html").write_text(page.replace("/*SECTIONS*/[]", json.dumps(index)))

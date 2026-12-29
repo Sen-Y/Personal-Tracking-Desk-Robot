@@ -57,5 +57,6 @@ MOVES = {
     "glitch": lambda t, v: (hold(t, 0, 6, -5, 0, 0, 0, 0, 3), 0, 0, 0, 0, 0),
     "dance": lambda t, v: (6 * wave(t, 3), -8 * abs(wave(t, 6)), 0, 0, 0, 0),
     "watch": lambda t, v: (0, 1.5 * wave(t), 0, 0, 2 * wave(t, 2), 0),
+    "ring": lambda t, v: (3 * wave(t, 24) * (t % 1.5 < 0.9), -5 * abs(wave(t, 4)), 0, 0, 0, 0),
     "still": lambda t, v: (0, 0, 0, 0, 0, 0),
 }

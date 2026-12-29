@@ -24,6 +24,7 @@ class Screen:
     loop: float = LOOP                 # how long until the animation repeats
     data: dict = field(default_factory=dict)   # sample content, replaced by show(name, ...)
     extras: bool = False               # keep the face's little pictures
+    eyes: bool = True                  # some clocks have none
 
 
 # --- Wi-Fi ---------------------------------------------------------------------
@@ -227,6 +228,63 @@ def clock_minimal(c, t, d):
     c.digits(f"{_now(d).minute:02}", MID, 120, 22, "white")
     if t % 1 < 0.6:
         c.disc(MID + 54, 85, 5, "orange")
+
+
+def clock_text(moment):
+    return f"{moment.hour % 12 or 12}:{moment.minute:02}", "AM" if moment.hour < 12 else "PM"
+
+
+def _big_time(c, d, y, rows, colour, dots, tick=True):
+    """Hours and minutes either side of a colon, moved over when the hour has one digit."""
+    x = 0 if int(_hour(d)) > 9 else -rows * 1.1
+    c.digits(f"{_hour(d)}", 148 + x, y, rows, colour, "right")
+    c.digits(f"{_now(d).minute:02}", 172 + x, y, rows, colour, "left")
+    if tick:
+        for dy in (-rows * 0.75, rows * 0.75):
+            c.box(155 + x, y + dy - 5, 164 + x, y + dy + 4, dots)
+
+
+def full_clock(c, t, d):
+    _big_time(c, d, 85, 34, "white", "orange", t % 1 < 0.6)
+
+
+def _next_alarm(c, d, colour, words):
+    if d.get("alarm"):
+        text = " ".join(clock_text(datetime.strptime(d["alarm"], "%H:%M")))
+        c.stamp(art.SMALL_BELL, 28, 148, colour)
+        c.text(text, 44, 148, 20, words, "lm")
+
+
+def alarm_clock(c, t, d):
+    now = _now(d)
+    c.text(d["date"] if "date" in d else f"{now:%A}, {now:%b} {now.day}", 18, 22, 20, "cream", "lm")
+    c.text(clock_text(now)[1], 302, 22, 20, "orange", "rm")
+    _big_time(c, d, 86, 32, "white", "orange", t % 1 < 0.6)
+    _next_alarm(c, d, "orange", "cream")
+    if not d.get("alarm"):
+        c.text("No alarm set", 18, 148, 20, "grey", "lm")
+
+
+def sleep_full(c, t, d):
+    _big_time(c, d, 85, 32, "orange", "orange")
+    _next_alarm(c, d, "orange", "orange")
+
+
+def alarm(c, t, d):
+    ringing = t % 1.5 < 0.9
+    c.stamp(art.BELL, MID + (4 * sin(t * 50) if ringing else 0), 50, "orange", zoom=2)
+    if ringing:
+        for side in (-1, 1):
+            for i, tall in enumerate((9, 15)):
+                c.line(MID + side * (58 + i * 12), 50 - tall, MID + side * (58 + i * 12), 50 + tall, 4, "orange")
+    c.text(clock_text(_now(d))[0], MID, 122, 48)
+
+def sleep_clock(c, t, d):
+    """Dim and still, so it doesn't catch your eye at night."""
+    c.digits(f"{_hour(d)}", 208, 85, 20, "orange", "right")
+    c.digits(f"{_now(d).minute:02}", 224, 85, 20, "orange", "left")
+    c.box(213, 70, 219, 76, "orange")
+    c.box(213, 91, 219, 97, "orange")
 
 
 def music(c, t, d):
@@ -441,5 +499,11 @@ SCREENS = {
     "camera_on": Screen(camera_on, "attentive", side=False, move="breathe"),
     "do_not_disturb": Screen(_corner(_moon, "orange"), "resting", side=False, move="sleep"),
     "oops": Screen(oops, "red_error", side=False, move="glitch", data=dict(message="Oops!")),
+    "full_clock": Screen(full_clock, side=False, eyes=False),
+    "alarm_clock": Screen(alarm_clock, side=False, eyes=False),
+    "alarm": Screen(alarm, "excited", move="ring"),
+    "sleep_full": Screen(sleep_full, "night_rest", side=False, eyes=False),
+    "asleep": Screen(lambda c, t, d: None, "night_rest", side=False, move="sleep"),
+    "sleep_clock": Screen(sleep_clock, "night_rest", move="sleep"),
     "night": Screen(lambda c, t, d: None, "night", side=False, move="breathe"),
 }

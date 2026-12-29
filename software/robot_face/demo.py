@@ -4,10 +4,13 @@ from math import pi, sin
 from .faces import FACES, HIDDEN
 from .screens import CARDS
 
-FUN = ["clock_digital", "clock_analog", "clock_minimal", "music", "rock_paper_scissors", "trivia", "eight_ball",
+CLOCK = ["clock_digital", "clock_analog", "clock_minimal", "full_clock", "alarm_clock", "alarm", "asleep", "sleep_clock",
+         "sleep_full"]
+FUN = ["music", "rock_paper_scissors", "trivia", "eight_ball",
        "dice", "coin", "focus", "break_time", "santa", "halloween"]
 SECTIONS = [
     ("Emotions", [n for n in FACES if n not in HIDDEN]),
+    ("Clock and sleep", CLOCK),
     ("Wi-Fi", ["wifi_setup", "connecting", "connected", "failed", "offline"]),
     ("Cards", list(CARDS)),
     ("Fun", FUN),
@@ -15,9 +18,10 @@ SECTIONS = [
 ]
 TITLES = {"wifi_setup": "Connect me", "failed": "Couldn't connect", "event": "Next event", "todo": "To-do list",
           "message": "New message", "rain": "Rain warning", "morning": "Morning summary", "eight_ball": "Magic 8 ball",
-          "clock_digital": "Clock, digital", "clock_analog": "Clock, analog", "clock_minimal": "Clock, minimal",
+          "clock_digital": "Eyes and clock, digital", "clock_analog": "Eyes and clock, analog", "clock_minimal": "Eyes and clock, minimal",
           "break_time": "Break time", "focus": "Focus timer", "booting": "Starting up", "oops": "Something went wrong",
-          "night": "Night", "mind_blown": "Mind-blown", "coin": "Coin flip", "music": "Music mode"}
+          "night": "Night", "sleep_clock": "Asleep, eyes and clock", "sleep_full": "Asleep, big clock",
+          "full_clock": "Full-screen clock", "alarm_clock": "Alarm clock", "alarm": "Alarm ringing", "mind_blown": "Mind-blown", "coin": "Coin flip", "music": "Music mode"}
 
 
 def title(name):
