@@ -51,6 +51,8 @@ def chat():
 
 def main():
     what, more = (sys.argv[1] if len(sys.argv) > 1 else ""), " ".join(sys.argv[2:])
+    from rocky_voice.config import load_keys
+    load_keys()
     try:
         if what == "signin":
             google.sign_in()

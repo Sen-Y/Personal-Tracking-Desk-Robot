@@ -29,6 +29,8 @@ def main(build=None, about=__doc__):
     options.add_argument("--share", action="store_true", help="let other devices on your network open the page with its link")
     options.add_argument("--port", type=int, default=8080)
     options.add_argument("--quiet", action="store_true", help="don't open the browser")
+    if build:
+        options.add_argument("--voice", action="store_true", help="talk with the microphone and speaker instead of typing")
     options = options.parse_args()
     if options.pretend and options.servos:
         raise SystemExit("Choose --pretend or --servos, not both.")
@@ -51,15 +53,20 @@ def main(build=None, about=__doc__):
         camera.pose = lambda: head.camera_at(time.monotonic() - tuning.camera_delay)
     tracker = Tracker(camera, finder, head, RobotFace(settings=Settings.load()), tuning)
     tracker.screen = screen
-    app = build(tracker) if build else None
+    try:
+        app = build(tracker, options) if build else None
+    except RuntimeError as problem:
+        tracker.close()
+        raise SystemExit(f"Couldn't start. {problem}")
     try:
         monitor = Monitor(tracker, "0.0.0.0" if options.share else "127.0.0.1", options.port, app)
     except OSError:
-        camera.close()
+        tracker.close()
         raise SystemExit(f"Something else is using port {options.port}. Try --port {options.port + 1}")
     signal.signal(signal.SIGTERM, signal.default_int_handler)       # being told to stop ends as tidily as Ctrl+C
     tracker.start()
     if app:
+        app.ended = monitor.shutdown
         app.start()
     link = f"http://localhost:{options.port}/?key={monitor.key}"
     print(f"\nWatch what Rocky sees:  {link}")
@@ -78,6 +85,7 @@ def main(build=None, about=__doc__):
             app.close()
         tracker.close()
         monitor.server_close()
+    return app
 
 
 if __name__ == "__main__":

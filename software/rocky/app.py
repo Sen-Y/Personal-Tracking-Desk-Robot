@@ -1,108 +1,64 @@
 """Puts Rocky together: it sees you, feels something about it, talks, and brings you news.
 
-The voice can plug in here: call `hear(text)` with what was said, and set `speak` to say things aloud.
+Without a microphone and speaker it's the same Rocky, but you type and read.
 """
-import re
+import queue
 import threading
+import time
 from collections import deque
 from datetime import timedelta
 
 from robot_face.faces import FACES
-from rocky_helpers import Toolbox, pieces
+from rocky_helpers import Toolbox
 from rocky_helpers.google import NotReady
 from rocky_helpers.news import News, Notice, clock_time
 from rocky_mind import Mind
-from rocky_mind.reactions import REACTIONS
+from rocky_voice import config
+from rocky_voice.brain import Brain
+from rocky_voice.skills import Skills
+from rocky_voice.store import Memory, Usage
+
+from .talker import Talker
 
 BUSY = ("sleeping", "listening", "thinking", "speaking", "processing", "error")
-FEELINGS = [f for f in FACES if f in """neutral happy excited laughing love curious confused surprised skeptical sad worried embarrassed annoyed
-    sleepy wink proud mischievous shy determined bored mind_blown dizzy starstruck grumpy relieved suspicious pleading frustrated
-    daydreaming cool scared cheeky exhausted""".split()]
-PERSON = f"""You are Rocky, a small friendly desk robot with an animated face, talking out loud with the person at the desk.
-Start every answer with the one feeling that fits it best and its strength from 0 to 1, in square brackets, such as [happy 0.7]. Choose from: {", ".join(FEELINGS)}.
-React like a character with real opinions and moods, but stay kind and useful. Don't default to happy.
-Then answer in 1 to 3 short spoken sentences, with no lists, links, emoji or symbols."""
-TAG = re.compile(r"\s*\[\s*([a-z_]+)[\s,]*([01](?:\.\d+)?|\.\d+)?\s*\]\s*", re.I)
+ALONE = 10 * 60                         # seconds without you before it dozes off
+GREETINGS = ("hello", "back", "welcome_back", "missed_you", "good_morning")
 TESTS = [("missed_you", "Come back after hours"), ("praise", "Be nice"), ("insult", "Be mean"), ("sorry", "Say sorry"),
          ("peekaboo", "Peekaboo"), ("sad_news", "Bad day"), ("good_news", "Good news")]
 
 
 class Rocky:
-    def __init__(self, tracker, toolbox=None, client=None, mind=None, news=None, model="claude-haiku-5-5"):
-        self.tracker, self.face, self.client, self.model = tracker, tracker.face, client, model
-        self.toolbox = toolbox or Toolbox(client=client)
+    def __init__(self, tracker, toolbox=None, client=None, mind=None, news=None, voice=None):
+        """`voice` is a dictionary with the microphone, speaker and so on, from `voice_parts`."""
+        self.tracker, self.face = tracker, tracker.face
+        self.toolbox = toolbox or Toolbox()
         self.mind = mind or Mind(self.face, tracker.clock, note=tracker.note)
         self.mind.listener = self._happened
         tracker.mind = self.mind
         self.news = news or News(self.toolbox.lists, self.toolbox.google, self.toolbox.weather, tracker.clock, self.toolbox.wall)
-        self.speak = lambda words, feeling: None
-        self.chat, self.history = deque(maxlen=30), []
+        self.chat = deque(maxlen=30)
+        voice = dict(voice or {})
+        memory, usage = voice.pop("memory", None) or Memory(config.HOME / "memory.json"), voice.pop("usage", None) or Usage(config.HOME / "usage.json")
+        brain = Brain(memory, usage, client, self.toolbox, self._feelings)
+        self.talker = Talker(self, memory, Skills(memory, clock=tracker.clock, effects=voice.get("effects")), brain, **voice)
+        self.dozing = False                         # fell asleep because nobody was there
+        self.ended = lambda: None                   # called when it was told to shut down
         self.waiting = deque(maxlen=20)             # (notice, when it came)
-        self._talking = threading.Lock()
-        self._running = False
+        self._alone_since = tracker.clock()
+        self._running, self._threads = False, []
         self._busy_until = 0.0
 
     # --- talking ---------------------------------------------------------------------
     def hear(self, text):
-        """Answer something you said. Takes as long as Claude does, so don't call it from the drawing thread."""
-        text = text.strip()[:500]
-        if not text:
-            return ""
-        with self._talking:
-            self.chat.append(("You", text))
-            with self.tracker.lock:
-                self.mind.heard(text)
-                noticed = not self.face.free
-            if text.lower().strip(" .!") == "new conversation":
-                self.history.clear()
-                self.toolbox.new_conversation()
-                return self._say("Okay, fresh start.", "relieved")
-            if done := self.toolbox.answer(text):
-                answer = self._say(done, "worried" if "didn't work" in done else "proud" if done[0] in "SD" else "relieved")
-                self._remember(text, done)
-                return answer
-            if not self.client:
-                return self._say("I noticed that, but I need a Claude key before I can chat.", None if noticed else "embarrassed")
-            return self._think(text)
-
-    def _think(self, text):
-        with self.tracker.lock:
-            self.face.show("thinking", seconds=60)
-            person = f"{PERSON}\n{self.mind.describe()}"
-        said = ""
+        """Something you typed. The answer comes on the talking thread."""
         try:
-            talk = pieces(self.client, self.toolbox, [*self.history[-2 * self.toolbox.memory:], {"role": "user", "content": text}], person,
-                          model=self.model, max_tokens=2000, output_config={"effort": "low"})
-            while True:
-                try:
-                    said += next(talk)
-                except StopIteration as end:
-                    if end.value == "refusal":
-                        return self._say("Sorry, I can't help with that one.", "embarrassed")
-                    break
-        except Exception as problem:            # no internet, a wrong key, out of credit...
-            self.tracker.note(f"Claude: {type(problem).__name__}")
-            self.toolbox.ask(), self.toolbox.answer("no")
-            return self._say("I couldn't reach my brain just now. Please try again.", "frustrated")
-        feeling, strength, words = split(said)
-        ask = self.toolbox.ask()
-        words = " ".join(w for w in (words, ask) if w) or "Hmm, I lost my train of thought."
-        with self.tracker.lock:
-            self.mind.said(feeling, strength)
-        self._remember(text, f"[{feeling} {strength}] {words}")
-        return self._say(words, feeling)
+            self.talker.typed(text.strip()[:500])
+        except queue.Full:
+            raise ValueError("Rocky is still answering") from None
 
-    def _remember(self, asked, answered):
-        self.history = (self.history + [{"role": "user", "content": asked}, {"role": "assistant", "content": answered}])[-2 * self.toolbox.memory:]
-        self.toolbox.next_question()
-
-    def _say(self, words, feeling):
-        self.chat.append(("Rocky", words))
+    def _feelings(self):
         with self.tracker.lock:
-            if feeling and not self.face.asleep:
-                self.face.show(feeling, seconds=max(3, len(words) / 14))    # about as long as saying it takes
-        self.speak(words, feeling or "neutral")
-        return words
+            return self.mind.describe()
 
     # --- news ---------------------------------------------------------------------------
     def tell(self, notice):
@@ -113,6 +69,7 @@ class Rocky:
         now, chosen = self.tracker.clock(), None
         with self.tracker.lock:
             here = self.mind.present or bool(self.tracker.camera_problem)
+            self._doze(here, now)
             for item in list(self.waiting):
                 notice, came = item
                 if now - came > notice.fresh:
@@ -137,10 +94,23 @@ class Rocky:
                                                 notice.seconds, notice.feeling, notice.private), now))
                 break
         if chosen:
-            self.chat.append(("Rocky", say))
-            self.speak(say, chosen.feeling)
+            self.talker.announce(say, chosen.feeling)
+
+    def _doze(self, here, now):
+        """Fall asleep after a while alone. Seeing you ends it, unless you or the clock said to sleep."""
+        if here or self.talker.busy or self.talker.background or self.face.ringing:
+            self._alone_since = now
+        if not self.face.asleep:
+            self.dozing = False
+            if now - self._alone_since > ALONE:
+                self.face.sleep()
+                self.dozing = True
 
     def _happened(self, event):
+        if event in GREETINGS and self.dozing and self.face.asleep and not self.face.settings.bedtime(self.face.wall()):
+            self.dozing = False
+            self.face.wake()
+            self.mind.roused()
         if event == "good_morning":
             threading.Thread(target=self._briefing, daemon=True).start()    # fetching must not hold up the head
 
@@ -187,9 +157,11 @@ class Rocky:
         if what == "say":
             if not isinstance(value, str) or not value.strip():
                 raise ValueError("Type something first")
-            if self._talking.locked():
-                raise ValueError("Rocky is still answering")
-            threading.Thread(target=self.hear, args=(value,), daemon=True).start()
+            self.hear(value)
+        elif what == "press":
+            if value not in ("", "m") or (value == "m" and not self.talker.aloud):
+                raise ValueError("Rocky has no such button")
+            self.talker.press(value)
         elif what == "feel":
             if value not in dict(TESTS):
                 raise ValueError("Rocky doesn't know that reaction")
@@ -209,17 +181,29 @@ class Rocky:
     def report(self):
         with self.tracker.lock:
             s = self.face.settings
-            return dict(mood=self.mind.report(), chat=list(self.chat), reactions=TESTS, news=self.news.problem,
+            return dict(mood=self.mind.report(), chat=list(self.chat), reactions=TESTS, news=self.news.problem, ears=self.talker.ears, ringing=self.face.ringing, busy=self.talker.busy,
                         settings=dict(mode=s.mode, alarm=s.alarm, brightness=s.brightness))
 
     # --- running ------------------------------------------------------------------------------
     def start(self):
         self._running = True
         self.news.run(self.tell, lambda: self._running)
-        threading.Thread(target=self._loop, daemon=True).start()
+        self._threads = [threading.Thread(target=job, daemon=True) for job in (self._loop, self._talk)]
+        for thread in self._threads:
+            thread.start()
+
+    def _talk(self):
+        talker = self.talker
+        while self._running and talker.running.is_set():
+            try:
+                talker.run()
+            except Exception as problem:            # an unplugged microphone must not end everything
+                self.tracker.note(f"Talking stopped for a moment: {type(problem).__name__}: {problem}")
+                time.sleep(2)
+        if talker.shutdown:
+            self.ended()
 
     def _loop(self):
-        import time
         problem = None
         while self._running:
             try:
@@ -234,14 +218,32 @@ class Rocky:
 
     def close(self):
         self._running = False
+        self.talker.stop.set()
+        self.talker.running.clear()
+        for thread in self._threads:
+            thread.join(4)
         with self.tracker.lock:
             self.mind.save()
 
 
-def split(said):
-    """'[proud 0.8] Done!' gives ('proud', 0.8, 'Done!')."""
-    found = TAG.match(said)
-    if not found:
-        return "neutral", 0.5, " ".join(said.split())
-    feeling = found[1].lower()
-    return feeling if feeling in FEELINGS else "neutral", float(found[2] or 0.5), " ".join(TAG.sub(" ", said).split())
+
+def voice_parts(tracker):
+    """The real microphone, speaker and voice. Raises RuntimeError with what's missing."""
+    from rocky_voice import download
+    from rocky_voice.ears import Listener, Mic, Wake, Words
+    from rocky_voice.sounds import Sounds
+    from rocky_voice.voice import Speaker, Voice
+
+    from .talker import SharedFace
+    if missing := [w for w in download.FILES if not download.folder(w).exists()]:
+        raise RuntimeError(f"The voice needs its models ({', '.join(missing)}). Run: python -m rocky_voice.download")
+    try:
+        import sounddevice
+        sounddevice.query_devices(kind="input"), sounddevice.query_devices(kind="output")
+        memory, usage = Memory(config.HOME / "memory.json"), Usage(config.HOME / "usage.json")
+        return dict(memory=memory, usage=usage, voice=Voice(usage), speaker=Speaker(SharedFace(tracker)), mic=Mic(), wake=Wake(memory.names),
+                    listener=Listener(), words=Words(lambda: memory.names), effects=Sounds())
+    except ImportError as problem:
+        raise RuntimeError(f"The voice needs more packages ({problem.name}). Run: pip install -r rocky_voice/requirements.txt") from None
+    except Exception as problem:
+        raise RuntimeError(f"No microphone or speaker: {problem}") from None

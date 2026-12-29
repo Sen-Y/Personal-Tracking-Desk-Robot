@@ -1,19 +1,18 @@
 """All of Rocky at once:  python -m rocky --pretend"""
-import os
-
 from rocky_track.__main__ import main
 
-from .app import Rocky
+from .app import Rocky, voice_parts
 
 
-def build(tracker):
+def build(tracker, options):
     from rocky_helpers.__main__ import make
-    client = None
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        import anthropic
-        client = anthropic.Anthropic(timeout=30, max_retries=1)
-    return Rocky(tracker, make(client), client)
+    from rocky_voice.config import load_keys
+    load_keys()
+    return Rocky(tracker, make(), voice=voice_parts(tracker) if options.voice else None)
 
 
 if __name__ == "__main__":
-    main(build, __doc__)
+    app = main(build, __doc__)
+    if app and app.talker.shutdown:
+        from rocky_voice.robot import power_off
+        power_off()

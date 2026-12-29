@@ -81,6 +81,10 @@ class Mind:
         self._show(face, r.seconds, r.why)
         return face
 
+    def roused(self):
+        """Woken by seeing you, so not grumpy about it."""
+        self._asleep = False
+
     def try_out(self, event):
         """For testing: react now, whatever is on the screen and however recently it happened."""
         self._shown.pop(event, None)
