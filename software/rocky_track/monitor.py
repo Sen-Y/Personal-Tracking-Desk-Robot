@@ -12,7 +12,8 @@ PAGE = Path(__file__).parent / "monitor.html"
 class Monitor(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, tracker, host="127.0.0.1", port=8080):
+    def __init__(self, tracker, host="127.0.0.1", port=8080, app=None):
+        self.app = app                  # the whole Rocky, when it is running
         self.tracker, self.key = tracker, secrets.token_urlsafe(12)
         super().__init__((host, port), Handler)
 
@@ -39,6 +40,8 @@ class Monitor(ThreadingHTTPServer):
             with tracker.lock:
                 tracker.tuning.change(**value)
                 tracker.tuning.save()
+        elif self.app:
+            self.app.do(what, value)
         else:
             raise ValueError("I don't know how to do that")
 
@@ -75,7 +78,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/":
             self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
         elif path == "/state":
-            self._send(200, json.dumps(self.server.tracker.report()).encode(), "application/json")
+            self._send(200, json.dumps({**self.server.tracker.report(), **(self.server.app.report() if self.server.app else {})}).encode(), "application/json")
         elif path == "/tuning":
             self._send(200, json.dumps(self.server.tracker.tuning.describe()).encode(), "application/json")
         elif path in ("/camera", "/face"):

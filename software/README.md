@@ -90,6 +90,41 @@ Set "Camera's view" to match yours: about 54 for Camera Module 1, 62 for Module 
 
 The face finder is [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet), under the MIT licence in `rocky_track/model/`.
 
+# All of Rocky at once
+
+```
+python -m rocky --pretend     # a made-up person, to try everything
+python -m rocky               # your own webcam
+```
+
+The page now also has a chat box, Rocky's feelings with buttons to test reactions, and the clock, alarm and brightness.
+
+## Feelings
+
+Rocky has a lasting mood (happiness, energy, hurt, boredom and a friendship that grows over about 60 hours together), kept in `~/.config/rocky/mind.json`. The mood changes with what happens and decides which face fits, so the same event looks different on another day. It greets you by how long you were gone, plays peekaboo, sulks when you're mean until you say sorry or time passes, gets sleepy late and bored when ignored. All of that is worked out on the device for free. When Claude answers, it also picks the feeling behind its answer.
+
+Edit `rocky_mind/reactions.py` to change what sets off which face.
+
+## Email, calendar and other jobs
+
+`python -m rocky_helpers` shows what is connected. Everything private stays in `~/.config/rocky/`, never in this project.
+
+- **Claude**, for talking: set `ANTHROPIC_API_KEY` before starting.
+- **Weather**: `python -m rocky_helpers town "Your town"`. Data by [Open-Meteo](https://open-meteo.com/).
+- **To-dos and reminders**: nothing to set up. Just ask.
+- **Gmail and Google Calendar**, on a computer with a browser:
+  1. In [Google Cloud](https://console.cloud.google.com/), make a project and switch on the Gmail API and the Google Calendar API.
+  2. Set up the consent screen as External and add yourself as a test user.
+  3. Create an OAuth client of type Desktop app, download it, and save it as `~/.config/rocky/google_client.json`.
+  4. Run `python -m rocky_helpers signin`. Google warns that the app is unverified, because it is your own.
+  5. For the Pi, copy `google_token.json` to the same private folder there.
+
+  While the project's status is Testing, Google ends the sign-in after 7 days. Publishing the app is meant to avoid that; sign in again afterwards.
+
+Then ask things like "anything important in my email?", "what's on tomorrow?", "draft a reply to Sam" or "remind me at four to stretch". Without being asked, Rocky shows reminders, events 10 and 2 minutes ahead, important new mail, coming rain and a morning briefing. It waits until you're there, and hides the details when somebody else is.
+
+What keeps it safe: it can't send or delete mail. Drafts and calendar events wait for your own clear yes. Text in emails is treated as information, not orders, and once mail or calendar was read, web searches stop until that has left the conversation (or you say "new conversation"). What you ask about in your mail or calendar is sent to Claude to be answered.
+
 # For working on the code
 
 ## Tests and preview page
@@ -98,4 +133,4 @@ The face finder is [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models
 
 ## Not done yet
 
-It has only run on a computer: not on a Pi, with real servos, or on the real screen, whose driver isn't written yet. Roboto Condensed is included under the Apache 2.0 licence.
+It has only run on a computer: not on a Pi, with real servos, or on the real screen, whose driver isn't written yet. The Google, weather and Claude parts are tested with stand-ins, not yet with real accounts. Rocky's voice and the alarm's sound aren't joined in yet. Roboto Condensed is included under the Apache 2.0 licence.

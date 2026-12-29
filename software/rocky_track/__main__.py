@@ -1,5 +1,6 @@
 """Follow a person and show what Rocky sees:  python -m rocky_track"""
 import argparse
+import signal
 import socket
 import time
 import webbrowser
@@ -16,8 +17,9 @@ from .tuning import Tuning
 from .vision import FaceFinder
 
 
-def main():
-    options = argparse.ArgumentParser(description=__doc__)
+def main(build=None, about=__doc__):
+    """`build` turns the tracker into the whole Rocky. Without it, only the tracking runs."""
+    options = argparse.ArgumentParser(description=about)
     options.add_argument("--pretend", action="store_true", help="a made-up room and person, with no camera or motors")
     options.add_argument("--camera", default="auto", help="auto, pi, or a webcam number such as 0")
     options.add_argument("--servos", action="store_true", help="use the real motors (they still start switched off)")
@@ -41,12 +43,16 @@ def main():
     if options.pretend:
         camera.pose = lambda: head.camera_at(time.monotonic() - tuning.camera_delay)
     tracker = Tracker(camera, finder, head, RobotFace(settings=Settings.load()), tuning)
+    app = build(tracker) if build else None
     try:
-        monitor = Monitor(tracker, "0.0.0.0" if options.share else "127.0.0.1", options.port)
+        monitor = Monitor(tracker, "0.0.0.0" if options.share else "127.0.0.1", options.port, app)
     except OSError:
         camera.close()
         raise SystemExit(f"Something else is using port {options.port}. Try --port {options.port + 1}")
+    signal.signal(signal.SIGTERM, signal.default_int_handler)       # being told to stop ends as tidily as Ctrl+C
     tracker.start()
+    if app:
+        app.start()
     link = f"http://localhost:{options.port}/?key={monitor.key}"
     print(f"\nWatch what Rocky sees:  {link}")
     if options.share:
@@ -60,6 +66,8 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        if app:
+            app.close()
         tracker.close()
         monitor.server_close()
 
