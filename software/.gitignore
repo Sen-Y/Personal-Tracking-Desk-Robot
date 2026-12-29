@@ -3,3 +3,4 @@ __pycache__/
 .env
 preview/clips/
 preview/index.html
+preview/clips.js

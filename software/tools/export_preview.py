@@ -2,6 +2,7 @@
 
 Each clip goes from the neutral face into the animation, loops, then returns to neutral.
 """
+import base64
 import json
 import sys
 from datetime import datetime
@@ -97,4 +98,6 @@ if __name__ == "__main__":
              for t, group in demo.SECTIONS]
     page = (ROOT / "preview" / "page.html").read_text()
     (ROOT / "preview" / "index.html").write_text(page.replace("/*SECTIONS*/[]", json.dumps(index)))
+    pictures = {f.stem: "data:image/webp;base64," + base64.b64encode(f.read_bytes()).decode() for f in sorted(OUT.iterdir())}
+    (ROOT / "preview" / "clips.js").write_text("const CLIPS=" + json.dumps(pictures, indent=0) + ";\n")
     print(len(list(OUT.iterdir())), "files,", sum(f.stat().st_size for f in OUT.iterdir()) // 1024, "KB")

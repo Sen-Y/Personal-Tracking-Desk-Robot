@@ -27,7 +27,7 @@ h2{font-size:28px;line-height:1.1;color:#fff;margin:34px 0 12px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
 .grid button{background:var(--panel);color:var(--cream);padding:6px 6px 8px;text-align:left;border-radius:12px}
 .grid button[aria-current=true]{background:var(--orange);color:#0b1220}
-.grid i{display:block;aspect-ratio:320/170;border-radius:8px;margin-bottom:7px;background:#0b1220 url(clips/stills.webp) 0 0/800% auto}
+.grid i{display:block;aspect-ratio:320/170;border-radius:8px;margin-bottom:7px;background:#0b1220 var(--stills) 0 0/800% auto}
 .grid span{padding-inline:4px}
 footer{color:var(--soft);padding-block:34px 44px;max-width:70ch}
 @media(max-width:700px){#stage .wrap{grid-template-columns:1fr;gap:10px;padding-block:10px}#head{border-radius:24px;padding:15px 14px;max-width:430px;width:100%;margin:auto}#head::before{top:4px;width:7px;height:7px}#stage p{display:none}h1{font-size:28px;margin:0}#stage button{padding:8px 11px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -42,6 +42,7 @@ footer{color:var(--soft);padding-block:34px 44px;max-width:70ch}
 </div></div></section>
 <main class="wrap" id="list"></main>
 <footer class="wrap">These are the exact frames Rocky's own code draws. Here every face starts from neutral and returns to it; on the robot, one can melt straight into the next. Names, times and weather on the cards are samples, and the Wi-Fi code is a demo that connects to nothing.</footer>
+<script src="clips.js"></script>
 <script>
 {
 const SECTIONS=/*SECTIONS*/[];
@@ -51,12 +52,13 @@ const items=SECTIONS.flatMap(s=>s.items),sheets=new Map();
 let at=-1,level='',playing=false,now=null,wanted=null,frame=0,leaving=false,loops=0;
 let look=[0,0],goal=[0,0],blink=0,nextBlink=2500,last=0,due=0;
 
+document.documentElement.style.setProperty('--stills',`url(${CLIPS.stills})`);
 $('list').innerHTML=SECTIONS.map(s=>`<section><h2>${s.title}</h2><div class="grid">${s.items.map(i=>
  `<button data-n="${items.indexOf(i)}"><i style="background-position:${i.still%8/7*100}% ${Math.floor(i.still/8)/Math.max(1,Math.ceil(items.length/8)-1)*100}%"></i><span>${i.title}</span></button>`).join('')}</div></section>`).join('');
 
 function sheet(file){
  if(!sheets.has(file)){
-  const img=new Image();img.src=`clips/${file}.webp`;
+  const img=new Image();img.src=CLIPS[file];
   const ready=img.decode().then(()=>img).catch(()=>{sheets.delete(file);return null});
   sheets.set(file,ready);
   if(sheets.size>8)for(const k of sheets.keys())if(k!=='gaze'&&k!==file){sheets.delete(k);break}
