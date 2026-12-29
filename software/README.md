@@ -42,7 +42,7 @@ Ask for something Rocky can't do, such as "play Spotify", and it writes that dow
 
 ## On the Pi
 
-Set up the [camera and servos](#following-you) first.
+**Start with [PI_SETUP.md](PI_SETUP.md)**, which goes from a blank SD card to a running Rocky. The details are below.
 
 **Screen.** For a 1.9 inch 320 x 170 ST7789 screen. Switch on SPI in `sudo raspi-config`, then `pip install st7789`.
 
