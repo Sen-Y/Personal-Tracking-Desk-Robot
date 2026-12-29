@@ -59,6 +59,7 @@ class Mind:
         self.energy = daily_energy(wall())
         self.present, self.since, self.why = False, now, "just started"
         self.sat_since = None
+        self.on = True                                  # off: still notices who is there, but feels nothing
         self._last, self._gone, self._here = now, None, None
         self._blips, self._close, self._crowd = [], None, None
         self._shown, self._recent = {}, []
@@ -71,6 +72,8 @@ class Mind:
         """Feel it, and show it if the face isn't busy. Gives the face it chose, or None."""
         r, now = REACTIONS[event], self.clock()
         self.listener(event)
+        if not self.on:
+            return None
         self.cheer = clamp(self.cheer + r.cheer * (1.3 if r.cheer < 0 and self.sensitive > 0.6 else 1), -1, 1)
         self.energy, self.upset = clamp(self.energy + r.energy), clamp(self.upset + r.upset)
         self.boredom = clamp(self.boredom - 0.3)
@@ -96,13 +99,15 @@ class Mind:
         self._chatted, self.boredom = self.clock(), 0.0
         self.energy = clamp(self.energy + 0.03)
         self.bond = clamp(self.bond + 0.002)
-        event = meaning(text)
+        event = meaning(text) if self.on else None
         if event:
             self.happened(event)
         return event
 
     def said(self, emotion, strength=0.5):
         """The feeling behind Rocky's own answer rubs off on its mood."""
+        if not self.on:
+            return
         if emotion in GOOD:
             self.cheer = clamp(self.cheer + 0.1 * strength, -1, 1)
         elif emotion in BAD:
@@ -130,7 +135,7 @@ class Mind:
         if now >= self._look_again:
             self._look_again = now + 5
             self.face.mood = self.resting_face(now)
-        if now >= self._moment:
+        if now >= self._moment and self.on:
             self._moment = now + self.rng.uniform(70, 260) / (0.5 + self.playful * 0.5 + self.energy * 0.5)
             if self.present and self.face.free and not self.face.asleep:
                 self._show(self._pick(MOMENTS), self.rng.uniform(1.8, 3.2), "just because")
@@ -212,6 +217,8 @@ class Mind:
     # --- choosing faces -----------------------------------------------------------------
     def resting_face(self, now=None):
         """The face it wears when nothing is going on."""
+        if not self.on:
+            return "neutral"
         now = self.clock() if now is None else now
         stay = lambda face, start, stop: start if self.face.mood != face else stop       # no flickering back and forth
         if self.upset > stay("grumpy", 0.55, 0.3):
@@ -241,6 +248,8 @@ class Mind:
     # --- telling others ------------------------------------------------------------------
     def describe(self):
         """For Claude's instructions, so its words match its face. Holds no names or pictures."""
+        if not self.on:
+            return "Your feelings are switched off. Be plain and calm."
         level = lambda v, low, high: 0 if v < low else 2 if v > high else 1
         feel = [["a bit down", "content", "cheerful"][level(self.cheer, -0.2, 0.45)], ["sleepy", "calm", "lively"][level(self.energy, 0.3, 0.7)]]
         if self.upset > 0.3:

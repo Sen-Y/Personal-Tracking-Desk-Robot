@@ -46,6 +46,7 @@ class RobotFace:
         self.dim_picture = True         # turn off if the screen's own backlight follows `brightness`
         self.ringing = False            # play the alarm sound while this is True
         self._rang = self._snoozed = None
+        self.changed = lambda: None     # called when an alarm that rings once has cleared itself, to save the settings
         self._told = None               # sleep() or wake() was used, until bedtime next starts or ends
         self._bedtime = self.settings.bedtime(wall())
         self.brightness = self._wanted_brightness()
@@ -124,11 +125,29 @@ class RobotFace:
             self.ringing = False
             self.rest()
 
+    def ring_in(self, minutes):
+        """Ring once in a while from now, for a nap or a late snooze."""
+        self._snoozed, self.ringing = self.wall() + timedelta(minutes=minutes), False
+        self.rest()
+
+    @property
+    def snoozing(self):
+        return self._snoozed is not None
+
+    def alarm_changed(self):
+        """Call after setting a new alarm: one for this very minute means tomorrow, not now."""
+        now = self.wall()
+        if f"{now:%H:%M}" == self.settings.alarm:
+            self._rang = (now.date(), self.settings.alarm)
+
     def _check_alarm(self):
         now, alarm = self.wall(), self.settings.alarm
-        due = f"{now:%H:%M}" == alarm and self._rang != now.date()
+        due = f"{now:%H:%M}" == alarm and self._rang != (now.date(), alarm) and (self.settings.alarm_days != "weekdays" or now.weekday() < 5)
         if due or (self._snoozed and now >= self._snoozed):
-            self._rang = now.date() if due else self._rang
+            self._rang = (now.date(), alarm) if due else self._rang
+            if due and self.settings.alarm_days == "once":
+                self.settings.alarm = ""
+                self.changed()
             self.ring()
         elif self.ringing and now - self._rings_from > timedelta(minutes=30):
             self.stop_alarm()               # nobody is home

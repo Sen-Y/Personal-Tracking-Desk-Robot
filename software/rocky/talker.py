@@ -4,15 +4,20 @@ Works the same with a microphone and speaker (`aloud`) or with typed words only.
 All talking happens on one thread. Other threads hand it things to say with `announce` and `typed`.
 """
 import queue
+import re
 import time
 
 from rocky_voice.ears import without_name
 from rocky_voice.face import RealFace
 from rocky_voice.offline import HELP
+from rocky_voice.net import net
 from rocky_voice.reply import Reply
-from rocky_voice.robot import ASLEEP, AWAKE, MIC_OFF, Robot
+from rocky_voice.robot import ASLEEP, AWAKE, MIC_OFF, NOTHING, Robot
+from rocky_voice.skills import tidy
 from rocky_voice.voice import Silent
 from robot_face.faces import FACES
+
+from . import cant
 
 
 class SharedFace(RealFace):
@@ -59,7 +64,9 @@ class Talker(Robot):
         self.rocky, self.aloud = rocky, bool(voice)
         super().__init__(memory, skills, brain, voice or NoVoice(), speaker or Silent(None), SharedFace(rocky.tracker), clock=rocky.tracker.clock, **parts)
         self.inbox, self.news = queue.Queue(maxsize=5), queue.Queue()
-        self.busy, self.noticed = False, None
+        self.errands = queue.Queue()        # jobs for the talking thread, such as a question kept from earlier
+        self.busy, self._noticed = False, None
+        self.brain.offline = self._offline
 
     # --- from other threads -------------------------------------------------------
     def typed(self, text):
@@ -79,6 +86,13 @@ class Talker(Robot):
             return                      # only the microphone switch may turn it back on
         super().press(key)
 
+    def hush_until_told(self, on):
+        """The voice switch."""
+        self.voice_off, self.quiet_until = not on, 0
+
+    def reachable(self):
+        return self.brain.ready() and net.up("claude")
+
     # --- talking ----------------------------------------------------------------------
     def speak(self, replies, keep=False, thinking=False, loud=False):
         read = not self.aloud or (self.quiet() and not loud)        # you read it instead of hearing it
@@ -87,7 +101,8 @@ class Talker(Robot):
         if words:
             self.rocky.chat.append((self.memory["name"], words))
         if self.stop.is_set():
-            self.rocky.toolbox.answer("no")             # never take a later yes for a question that was cut off
+            self.rocky.toolbox.answer("no")
+            self.skills.unsure = self.skills.then = None # never take a later yes for a question that was cut off
         if said:
             with self.face.lock:
                 self.rocky.mind.said(said[0].emotion, said[0].intensity)
@@ -118,19 +133,60 @@ class Talker(Robot):
             box.new_conversation()
             self.speak([Reply("Okay, fresh start.", "relieved", 0.4)])
         else:
-            self.noticed = noticed
+            self._noticed, wishes = noticed, self.rocky.wishes
+            known = {id(w): w.get("times", 1) for w in wishes.items}
+            answered = self.brain.history[-1:]
             super().hear(text)
+            if self.brain.history[-1:] != answered and self.brain.history:      # Claude found another way: keep it with the wish
+                words = re.sub(r"^\[.*?\] ", "", self.brain.history[-1]["content"])
+                for w in wishes.items:
+                    if known.get(id(w)) != w.get("times", 1):
+                        wishes.note(w, words)
 
-    def _ask(self, text):
-        if self.noticed and not self.brain.ready() and self.skills.chat(text) is not HELP:
-            self.last_seen = self.clock()               # no Claude key, but the face has already reacted
-        else:
-            super()._ask(text)
+    def without_brain(self, text, nearest=True):
+        if nearest and self.reachable():
+            return None
+        t, wishes, chat = tidy(text), self.rocky.wishes, self.skills.chat(text)
+        if chat is HELP:                                # nothing may come before this one
+            return HELP
+        if reply := self.rocky.smalltalk.answer(t) or (not self._noticed and chat):
+            return reply
+        if nearest and (command := cant.nearest(t, self.rocky.switches.all)):
+            if reply := self.skills.answer(command) or self.rocky.smalltalk.answer(command):
+                return reply
+        if self._noticed:
+            return NOTHING                              # the face has already reacted
+        ready = self.brain.ready()
+        if cant.order(t):
+            return cant.write_down(t, wishes, soon=ready)
+        if not ready:
+            return None                                 # says that the key is missing
+        if cant.question(t, text) and not self.memory["guest"]:
+            wishes.later(text)
+            return Reply("I need the internet for that. I'll answer as soon as I'm back online." if net.allowed else
+                         "I'm in offline mode, so I'll keep that question until you say, go online.", "thinking", 0.5)
+        return Reply("I can only do simple things until I'm back online.", "shy", 0.4)
+
+    def answer_later(self, question):
+        """On the talking thread: a question that had to wait for the internet."""
+        self.busy = True
+        try:
+            self.speak([Reply(f"I'm back online. You asked me: {question.rstrip('.?!')}.", "excited", 0.5)])
+            if not self.stop.is_set():
+                self.speak(self.brain.ask(question), thinking=True)
+        finally:
+            self.busy = False
+
+    def _offline(self, question, why=""):
+        """What the brain says when it can't reach Claude."""
+        if why:                                         # no key, so waiting for the internet won't help
+            return self.skills.offline(question, why)
+        return self.without_brain(question, nearest=False) or Reply("I can't reach the internet right now.", "worried", 0.5)
 
     def with_you(self):
         with self.face.lock:
-            face = self.rocky.face
-            here = self.rocky.mind.present or bool(self.rocky.tracker.camera_problem)
+            face, tracker = self.rocky.face, self.rocky.tracker
+            here = self.rocky.mind.present or bool(tracker.camera_problem) or not tracker.watching
             return super().with_you() and here and not face.ringing and not face.settings.bedtime(face.wall())
 
     def _do(self, what):
@@ -143,6 +199,7 @@ class Talker(Robot):
             super()._do(what)
             if what == "wiped":
                 self.rocky.toolbox.new_conversation()
+                self.rocky.wishes.forget_questions()
 
     # --- every moment -------------------------------------------------------------------
     def tick(self):
@@ -156,6 +213,8 @@ class Talker(Robot):
             self._say_news()
         if not self.inbox.empty():
             self.hear(self.inbox.get())
+        elif not self.errands.empty() and not self.face.ringing():
+            self.errands.get()()
         super().tick()
 
     def _say_news(self):

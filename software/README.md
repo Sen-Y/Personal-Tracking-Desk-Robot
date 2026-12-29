@@ -11,6 +11,35 @@ A page opens with what Rocky sees, its face, a chat box, its feelings with butto
 
 `--voice` needs the extra packages and models in [`rocky_voice/`](rocky_voice/). Say "hey Rocky" first. It then listens to everything until 10 minutes pass without you talking to it, or you say "mic off" or "go to sleep". The page shows whether it's listening. Its eyes stay open while you're there, it dozes off after 10 minutes alone, and it wakes to greet you when you're back.
 
+## Without internet
+
+Rocky notices within about half a minute when the connection is gone and stops waiting for it. Following you, the face, feelings, hearing, talking, alarms, timers, reminders, lists, sounds, sums and all the switches below keep working.
+
+- **Bigger questions** wait (the last five, for a day). When it's back online and you're there, it answers them.
+- **Weather and calendar** use what it last knew, and it says how old that is.
+- **"Go offline"** makes sure nothing is sent anywhere until you say "go online". It stays that way after a restart.
+- **The clock.** A Pi 4 forgets the time when unplugged and asks the internet for it. Until then Rocky warns that its time may be wrong. A small DS3231 clock module on GPIO 2 and 3 fixes that.
+
+Offline hearing gets simple commands right most of the time, but it isn't as good as the online one.
+
+## Turning things on and off
+
+Say "turn off the ..." or "turn on the ...", or use the buttons on the page:
+
+camera, following, motors, microphone, voice, sound effects, feelings, news, morning briefing, dozing, screen, bedtime, alarm, clock, full clock, alarm clock mode, internet, web search, email, calendar, weather.
+
+- "Turn the camera off for ten minutes", "turn off the camera and the motors", "is the camera on?", "what's turned off?"
+- "Turn everything off", then "turn everything back on" puts it back how it was.
+- "Stop moving" switches the motors off at once.
+
+Camera off really closes the camera. Choices survive a restart, except that the motors always start off and the microphone always starts on. With the microphone off it can't hear you, so switch it back on with the head spot or the page.
+
+## The update list
+
+Ask for something Rocky can't do, such as "play Spotify", and it writes that down and offers the nearest thing it can do. When it's online it also searches for another way (at most 5 searches a day, a cent or two each) and tells you what it found, with an idea for building it in.
+
+"What's on your update list?", "add ... to your update list", "remove ... from your update list". `python -m rocky_helpers updates` or the page's Copy button gives the whole list as text, ready to hand over when you want Rocky updated. It stays on Rocky and is never posted anywhere.
+
 ## On the Pi
 
 Set up the [camera and servos](#following-you) first.
@@ -50,7 +79,7 @@ Edit `rocky_mind/reactions.py` to change what sets off which face.
 `python -m rocky_helpers` shows what is connected. Everything private stays in `~/.config/rocky/`, never in this project.
 
 - **Claude**, for talking: put `ANTHROPIC_API_KEY=your key` in `~/.config/rocky/keys.env`.
-- **Weather**: `python -m rocky_helpers town "Your town"`. Data by [Open-Meteo](https://open-meteo.com/).
+- **Weather**: say "my town is ...", or `python -m rocky_helpers town "Your town"`. Data by [Open-Meteo](https://open-meteo.com/).
 - **To-dos and reminders**: nothing to set up. Just ask.
 - **Gmail and Google Calendar**, on a computer with a browser:
   1. In [Google Cloud](https://console.cloud.google.com/), make a project and switch on the Gmail API and the Google Calendar API.
@@ -95,7 +124,7 @@ Everything here is off until you turn it on, and is remembered in `~/.config/roc
 | T, S, shift+S | Try the alarm, snooze 9 minutes, stop |
 | R | Go to the resting screen |
 
-The file also takes `alarm` (such as `"07:00"`, every day), and `sleep_from` and `sleep_to` for dimming by itself at night. `sleep_brightness` can be 0 for a black screen. The alarm shows on the screen at full brightness, even during sleep, but has no sound yet: play one while `face.ringing` is true.
+The file also takes `alarm` (such as `"07:00"`), `alarm_days` (`daily`, `weekdays` or `once`), and `sleep_from` and `sleep_to` for dimming by itself at night. `sleep_brightness` can be 0 for a black screen. The alarm shows on the screen at full brightness, even during sleep, but has no sound yet: play one while `face.ringing` is true.
 
 ```python
 face.settings.change(mode="alarm_clock", alarm="07:00", sleep_from="22:30", sleep_to="07:00")

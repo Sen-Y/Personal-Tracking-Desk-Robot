@@ -54,6 +54,11 @@ def key(name):
     return os.environ.get(name, "")
 
 
+def clock_sure():
+    """A Pi has no clock of its own: after losing power it's wrong until it has asked the internet."""
+    return not on_pi() or Path("/run/systemd/timesync/synchronized").exists() or Path("/dev/rtc0").exists()
+
+
 def on_pi():
     """Only a real Pi may be switched off by voice, never the computer you're testing on."""
     try:

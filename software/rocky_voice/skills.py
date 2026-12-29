@@ -17,6 +17,15 @@ def _about(seconds):
     return spoken(round(seconds / 5) * 5 if seconds > 60 else seconds)
 
 
+def tidy(said):
+    """Small letters, no commas, and none of the "could you please" around the order itself."""
+    text = re.sub(r"[^a-z0-9%' -]", " ", said.lower().replace("\u2019", "'"))
+    text = re.sub(r"\bto-do\b", "to do", re.sub(r"\s+", " ", text)).strip()
+    text = re.sub(r"^((please|okay|ok|hey|um|uh|well|so|can you|could you|will you|would you|i want you to|i need you to|i'd like you to) )+", "", text)
+    text = re.sub(r"\b(turn|switch|shut) of\b", r"\1 off", text)          # a common way to mishear it
+    return re.sub(r"( please| for me| now| thanks| thank you)+$", "", text)
+
+
 class Skills(Offline):
     def __init__(self, memory, clock=time.monotonic, wall=datetime.now, rng=None, effects=None):
         self.memory, self.clock, self.wall, self.rng = memory, clock, wall, rng or random.Random()
@@ -25,6 +34,11 @@ class Skills(Offline):
         self.paused = []                # [seconds left, label, length]
         self.nudged = {}                # when each regular nudge last came
         self.before = None              # how things were before the last change, for "undo that"
+        self.first = lambda text, said: None        # other things Rocky can do, tried before these
+        self.then = None                # what the next thing you say is the answer to
+        self.clock_sure = lambda: True
+        self.allowed = lambda what: True            # is this part switched on?
+        self.choices, self.put_back = dict, lambda old: None        # the settings and switches, for "undo that"
         self.unsure = None              # what to do if the next thing you say is "yes"
 
     # --- called by the robot --------------------------------------------------
@@ -32,18 +46,20 @@ class Skills(Offline):
         """Timers that have just finished."""
         now = self.clock()
         done, self.timers = [t for t in self.timers if t[0] <= now], [t for t in self.timers if t[0] > now]
-        return [Reply(f"Your {t[1] + ' ' if t[1] else ''}timer is done!", "excited", 0.6, sound="timer_done") for t in done] + self.focus_due() + self.reminders_due()
+        done = [Reply(f"Your {t[1] + ' ' if t[1] else ''}timer is done!", "excited", 0.6, sound="timer_done") for t in done]
+        return done + self.focus_due() + self.reminders_due()
 
     def answer(self, said):
         """A Reply, several of them, or None if this is one for Claude."""
-        now = self._everything()
+        now, choices = self._everything(), self.choices()
         if re.fullmatch(r"\W*(undo|(undo|and do|un do|on do) (that|it)|cancel that|take that back|i didn't mean that)\W*", said.lower()):
             return self._undo()
-        reply = self._answer(reworded(said))
+        reply = self._answer(said)
+        changed = {k: v for k, v in choices.items() if self.choices().get(k) != v}
         if getattr(reply, "do", "") == "wiped":
             self.before = None              # forgetting is for good
-        elif self._everything() != now:
-            self.before = now
+        elif changed or self._everything() != now:
+            self.before = now, changed
         return reply
 
     def _everything(self):
@@ -53,28 +69,35 @@ class Skills(Offline):
     def _undo(self):
         if not self.before:
             return Reply("There's nothing to undo.", "confused", 0.4)
-        (memory, timers, todos, reminders), self.before = self.before, None
+        ((memory, timers, todos, reminders), changed), self.before = self.before, None
         renamed = [memory["name"], *memory["nicknames"]] != self.memory.names
         self.memory.data, self.timers = memory, [t for t in timers if t[0] > self.clock()]
         self.memory.save()
         if self.lists:
             self.lists.put_back(todos, reminders)
+        self.put_back(changed)
         return Reply("Okay, I undid that.", "relieved", 0.4, do="names" if renamed else "")
 
     def _answer(self, said):
-        text = re.sub(r"[^a-z0-9%' -]", " ", said.lower().replace("\u2019", "'"))
-        text = re.sub(r"\s+", " ", text).strip()
-        text = re.sub(r"^((please|okay|ok|hey|um|uh|well|so|can you|could you|will you|would you) )+", "", text)
-        text = re.sub(r"( please| for me| now| thanks| thank you)+$", "", text)
+        plain, said = said, reworded(said)
+        text = tidy(said)
         text = "stop" if text == "top" else text            # how a quick "stop" is often heard
         waiting, self.unsure = self.unsure, None
+        then, self.then = self.then, None
+        if then:
+            if re.fullmatch(r"(no|nope|never ?mind|cancel|forget it|nothing|stop)", text):
+                return Reply("Okay, never mind.", "relieved", 0.3)
+            if reply := then(text):
+                return reply
         if waiting:
             if re.match(r"(yes|yeah|yep|sure|do it|go ahead|confirm)\b", text):
                 return waiting()
             if re.match(r"(no|nope|nah|never ?mind|cancel|don't)\b", text):
                 return Reply("Okay, I left it alone.", "relieved", 0.3)
+        if reply := self._shortcuts(text, said.strip().rstrip(".!?")) or self.first(tidy(plain), plain) or (said != plain and self.first(text, said)):
+            return reply
         # First match wins. A game only gets what nothing else understood.
-        for skill in (self._shortcuts, self._stopwatch, self._play, self._night, self._power, self._work, self._alarm, self._timer, self._manner, self._fun,
+        for skill in (self._stopwatch, self._play, self._night, self._power, self._work, self._alarm, self._timer, self._manner, self._fun,
                       self._sounds, self._time, self._volume, self._robotic, self._games, self._names, self._dates, self._keep, self._remind,
                       self._remember, self._screen, self._sky, self._choose, self._facts, self._about, self._playing):
             if reply := skill(text, said.strip().rstrip(".!?")):
@@ -95,7 +118,7 @@ class Skills(Offline):
             return Reply(f"Okay, I'll be quiet for {spoken(seconds)}. Alarms and timers still make noise.", "neutral", 0.3, do="hush", seconds=seconds)
         if re.fullmatch(r"(you can (talk|speak)|(talk|speak)|unmute( yourself| your voice)?|stop being quiet|(turn off |end |stop )?(quiet|silent) (mode|time)( off)?)( again)?", t):
             return Reply("I can talk again.", "happy", 0.4, do="unhush")
-        if re.fullmatch(r"(stop|be quiet|quiet|shush|never ?mind|that's all)", t):
+        if re.fullmatch(r"(stop|stop talking|be quiet|quiet|shush|never ?mind|that's all)", t):
             return Reply("", "neutral", 0.2, do="quiet")
 
     def _timer(self, t, said):
@@ -121,10 +144,10 @@ class Skills(Offline):
             self.paused = [[x[0] - self.clock(), *x[1:]] for x in self.timers]
             self.timers = []
             return Reply("Paused. Say, resume the timer.", "neutral", 0.4)
-        if re.search(r"\b(resume|continue|unpause|carry on)\b", t) and self.paused:
+        if re.search(r"\b(resume|res[iu]me?|continue|unpause|carry on)\b", t) and self.paused:
             self.timers, self.paused = self.timers + [[x[0] + self.clock(), *x[1:]] for x in self.paused], []
             return Reply(f"Okay, {_about(self.timers[-1][0] - self.clock())} left.", "happy", 0.4)
-        if re.search(r"\b(cancel|stop|delete|clear|remove|end)\b", t):
+        if re.search(r"\b(cancel|stop|delete|clear|remove|end|turn off|switch off)\b", t):
             if self.paused and not self.timers:
                 self.paused = []
                 return Reply("Timer cancelled.", "neutral", 0.4)
@@ -156,7 +179,8 @@ class Skills(Offline):
     def _time(self, t, said):
         now = self.wall()
         if re.fullmatch(r"(what time is it|what's the time|what is the time|tell me the time|do you know what time it is|time is it)", t):
-            return Reply(f"It's {now.hour % 12 or 12}:{now:%M %p}.", "neutral", 0.4)
+            sure = "" if self.clock_sure() else " But I lost power and couldn't check that online, so it may be wrong."
+            return Reply(f"It's {now.hour % 12 or 12}:{now:%M %p}.{sure}", "neutral" if not sure else "worried", 0.4)
         if re.fullmatch(r"(what|what's|what is)( the)? (year|month)( is it| is this)?( now)?", t):
             return Reply(f"It's {now:%Y}." if "year" in t else f"It's {now:%B}.", "neutral", 0.4)
         if re.fullmatch(r"(what|what's|what is)( the)?( day| date)( is it| is)? (tomorrow|yesterday)('s date)?", t):
@@ -177,6 +201,8 @@ class Skills(Offline):
         name = sounds.find(ask[3])
         if not name:
             return Reply("I don't have that sound yet.", "sad", 0.4) if ask[2] or ask[4] else None
+        if not self.memory["sounds"]:
+            return Reply("My sound effects are off. Say, turn on the sound effects.", "neutral", 0.4)
         if not self.effects or not self.effects.has(name):
             return Reply("My sound effects aren't installed yet.", "embarrassed", 0.4)
         if sounds.SOUNDS[name][0] == "Background":
@@ -331,4 +357,5 @@ class Skills(Offline):
         self.memory.save()
         if self.lists:
             self.lists.clear()
+            self.lists.cancel()
         return Reply("Done. I've forgotten everything about you, but I kept my own names.", "neutral", 0.5, do="wiped")

@@ -23,6 +23,8 @@ class Reply:
     after: str = ""                     # a sound effect to play afterwards
     steps: tuple = ()                   # for "run": things to do, as if you had said them
 
+    loud: bool = False                  # said even in quiet time
+
     def __post_init__(self):
         self.emotion = self.emotion if self.emotion in EMOTIONS else "neutral"
         self.intensity = min(max(float(self.intensity), 0.0), 1.0)

@@ -251,8 +251,8 @@ def test_autostart_file():
 
 def test_lists_alarm_and_reminders_without_a_key(make):
     r = make()
-    assert "Added" in r.say("add buy milk to my to-do list") and r.toolbox.lists.todos[-1]["text"] == "buy milk"
-    assert "remind you" in r.say("remind me to call Sam tomorrow at 4") and r.toolbox.lists.reminders[-1]["text"] == "call Sam"
+    assert "Added" in r.say("add buy milk to my to-do list") and r.toolbox.lists.todos[-1]["text"] == "Buy milk"
+    assert "remind you" in r.say("remind me to call Sam tomorrow at 4") and r.toolbox.lists.reminders[-1]["text"] == "Call Sam"
     r.face.settings.save = lambda: None
     assert "7:30 AM" in r.say("wake me up at 7:30") and r.face.settings.alarm == "07:30"
     assert "saved it" in r.say("why is the sky blue")

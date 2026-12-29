@@ -1,10 +1,10 @@
 """Asks Claude. The answer comes back sentence by sentence."""
-import time
 
 import anthropic
 
 from . import config
 from .offline import NO_KEY
+from .net import net
 from .reply import FEELINGS, Reply, sentences
 
 RULES = """You are {name}, a small friendly desk robot with an animated face. You are talking out loud with the person at the desk.
@@ -13,7 +13,7 @@ Start every answer with one feeling and its strength from 0 to 1 in square brack
 Then answer in 1 to 3 short spoken sentences. Use plain words only: no lists, links, emoji, symbols or stage directions, because everything is read aloud.
 What you hear comes from speech recognition, so quietly allow for misheard words. If it makes no sense, ask one short question.
 React like a character with real opinions and moods, but stay kind and useful. Don't default to happy.
-Timers, volume, dice and remembering things are handled elsewhere: if asked, suggest saying it again more simply, such as "set a timer for five minutes" or "remember that I like tea"."""
+Timers, alarms, volume, dice, focus sessions and remembering things are handled elsewhere: if asked, suggest saying it again more simply, such as "set a timer for five minutes", "wake me at seven" or "remember that I like tea"."""
 BLIND = "\nYou can't look things up online or see the news, weather or time in this conversation. Say so instead of guessing."
 
 
@@ -22,12 +22,11 @@ class Brain:
         """`toolbox` is a rocky_helpers.Toolbox and `mood` gives a sentence about how Rocky feels. Both are optional."""
         self.memory, self.usage, self.client, self.history = memory, usage, client, []
         self.toolbox, self.mood, self.end = toolbox, mood, ""
-        self.offline = None             # answers when Claude can't be reached
-        self.offline_until = 0.0
+        self.offline = lambda question, why="": Reply(why or "I can't reach the internet right now, but I can still do lots of things.", "worried", 0.5)
 
     def ready(self):
         if not self.client and config.key("ANTHROPIC_API_KEY"):
-            self.client = anthropic.Anthropic(timeout=20, max_retries=1)
+            self.client = anthropic.Anthropic(timeout=anthropic.Timeout(20, connect=4), max_retries=1)
         if self.toolbox:
             self.toolbox.client = self.client
         return bool(self.client)
@@ -70,9 +69,9 @@ class Brain:
 
     def ask(self, question, harder=False):
         if not self.ready():
-            yield self.offline(question, NO_KEY) if self.offline else Reply("I can't think about that yet. My Claude key isn't set up.", "embarrassed", 0.5)
+            yield self.offline(question, NO_KEY)
             return
-        if self.offline and time.monotonic() < self.offline_until:       # it just failed, so don't make you wait again
+        if not net.up("claude"):
             yield self.offline(question)
             return
         if not self.usage.take("questions", 1, config.DAILY_QUESTIONS, every="day"):
@@ -105,8 +104,8 @@ class Brain:
             yield Reply("My Claude account may be out of credit. Please check it." if "credit" in str(e.message).lower()
                         else "Something went wrong while I was thinking.", "error", 0.6)
         except anthropic.APIConnectionError:
-            self.offline_until = time.monotonic() + 30
-            yield self.offline(question) if self.offline and not said else Reply("I can't reach the internet right now, but I can still do lots of things.", "worried", 0.5)
+            net.failed("claude")
+            yield Reply("I just lost the internet, so that's all I have.", "worried", 0.5) if said else self.offline(question)
         finally:                        # also runs when you interrupt, so Rocky remembers only what it said
             text.close()
             if self.toolbox and not asked:

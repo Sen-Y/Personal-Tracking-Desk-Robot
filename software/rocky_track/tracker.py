@@ -29,6 +29,9 @@ class Tracker:
         self.state = "Looking for someone"
         self.log = deque(maxlen=60)
         self.camera_problem = None
+        self.watching = True                    # off means the camera itself is closed
+        self.reopen = None                      # opens the camera again
+        self._closed, self._tried = False, 0.0
         self.fps = self.think_ms = 0.0
         self.count = self.frames = 0
         self._target = None
@@ -50,6 +53,8 @@ class Tracker:
         took = (time.perf_counter() - begun) * 1000
         shape = picture.shape[:2]
         with self.lock:
+            if not self.watching:
+                return picture, [], None
             sure = [f for f in faces if f.sure >= t.certainty]
             # Follow whoever was followed before, even if the head has turned since.
             last, pose = self._target, self.head.camera_at(taken)
@@ -91,6 +96,9 @@ class Tracker:
                 head.rest()                     # no buzzing motors at night
             elif not self.following:
                 state, look = "You're driving", self._look(self.where) if self.where and unseen < 1 else (0, 0)
+            elif not self.watching:
+                state, look = "Camera off", (0, 0)
+                head.aim(0, 0)
             elif self.where and unseen < t.patience:
                 state = "Following you" if unseen < 0.6 else "Lost you, waiting"
                 gap = max(abs(self.where[0] - head.pan), abs(self._reachable_tilt() - head.tilt) * 1.5)
@@ -107,7 +115,7 @@ class Tracker:
                     self.where = self._target = None
                 self._settled = True
                 head.aim(0, 0)
-            if self.camera_problem:
+            if self.camera_problem and self.watching:
                 state = "No picture from the camera"
             if state != self.state:
                 self.note(state)
@@ -121,7 +129,7 @@ class Tracker:
         """Feelings are extra: a mistake in them must not stop the head."""
         from rocky_mind import Sight
         try:
-            self.mind.step(Sight(seen, self._target.w if seen and self._target else 0.0, self.count) if not self.camera_problem else None)
+            self.mind.step(Sight(seen, self._target.w if seen and self._target else 0.0, self.count) if self.watching and not self.camera_problem else None)
         except Exception as problem:
             self.mind = None
             self.note(f"Feelings switched off by an error: {problem!r}")
@@ -141,6 +149,16 @@ class Tracker:
             self._settled = False
             self.head.stop()
             self.note("Following turned " + ("on" if on else "off"))
+
+    def watch(self, on):
+        """Off closes the camera, so nothing can look through it. The camera's own thread does the closing."""
+        with self.lock:
+            if self.watching != on:
+                self.watching = on
+                self.where = self._target = None
+                self.seen_at, self.count = -1e9, 0
+                self.fps, self._last_picture = 0.0, None
+                self.note("Camera turned " + ("on" if on else "off"))
 
     def drive(self, pan, tilt):
         with self.lock:
@@ -168,7 +186,7 @@ class Tracker:
             now = self.clock()
             return dict(
                 state=self.state, following=self.following, motors=self.head.powered, real=self.head.servos.real,
-                camera=self.camera.name, problem=self.camera_problem, faces=self.count, fps=round(self.fps, 1),
+                camera=self.camera.name, problem=self.camera_problem if self.watching or not self._closed else None, watching=self.watching, faces=self.count, fps=round(self.fps, 1),
                 think=round(self.think_ms, 1), pan=round(self.head.pan, 1), tilt=round(self.head.tilt, 1),
                 goal=[round(g, 1) for g in self.head.goal], where=self.where and [round(w, 1) for w in self.where],
                 fresh=now - self.seen_at < 0.6, sure=round(self._target.sure, 2) if self._target else None,
@@ -189,12 +207,25 @@ class Tracker:
             self.head.power(False)
         if self.screen:
             self.screen.close()
-        self.camera.close()
+        if not self._closed:
+            self.camera.close()
 
     def _watch(self):
+        import numpy as np
         while self._running:
             try:
+                if not self.watching:
+                    if not self._closed:
+                        self.camera.close()
+                        self._closed, self.camera_problem = True, None
+                        self._share("camera", np.zeros((360, 640, 3), np.uint8))
+                    time.sleep(0.1)
+                    continue
+                if self._closed:
+                    self._open_again()
                 picture = self.camera.read()
+                if not self.watching:
+                    continue
                 seen = self.see(picture, self.clock() - self.tuning.camera_delay)
                 self._share("camera", self.annotate(*seen))
                 if self.camera_problem:
@@ -204,7 +235,18 @@ class Tracker:
                 if str(problem) != self.camera_problem:
                     self.camera_problem = str(problem) or type(problem).__name__
                     self.note(self.camera_problem)
+                    self._tried = time.monotonic()
+                if self.reopen and time.monotonic() - self._tried > 5:      # it may have been unplugged and put back
+                    self._tried = time.monotonic()
+                    if not self._closed:
+                        self.camera.close()
+                        self._closed = True
                 time.sleep(0.5)
+
+    def _open_again(self):
+        if self.reopen:
+            self.camera = self.reopen()
+        self._closed = False
 
     def _move(self):
         """A bug here must never leave the motors running on their own."""

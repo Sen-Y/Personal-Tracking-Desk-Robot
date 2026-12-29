@@ -3,13 +3,13 @@ import io
 import queue
 import re
 import threading
-import time
 import wave
 
 import numpy as np
 import requests
 
 from . import config, download
+from .net import net
 
 RATE = 16000
 BLOCK = 1600                            # a tenth of a second
@@ -150,20 +150,20 @@ class Listener:
 class Words:
     """Speech to text: Groq when there's a key and internet, otherwise on this computer."""
     def __init__(self, names):
-        self.names, self.local, self.lock, self.offline_until = names, None, threading.Lock(), 0.0
+        self.names, self.local, self.lock = names, None, threading.Lock()
 
     def read(self, clip):
-        if config.key("GROQ_API_KEY") and time.monotonic() > self.offline_until:
+        if config.key("GROQ_API_KEY") and net.up("groq"):
             try:
                 return self._groq(clip)
             except (requests.RequestException, ValueError, KeyError) as e:
-                self.offline_until = time.monotonic() + 60       # don't make you wait again
+                net.failed("groq")
                 print("Groq didn't answer, using the offline listener:", type(e).__name__)
         return self._offline(clip)
 
     def _groq(self, clip):
         r = requests.post(
-            "https://api.groq.com/openai/v1/audio/transcriptions", timeout=8,
+            "https://api.groq.com/openai/v1/audio/transcriptions", timeout=(3, 8),
             headers={"Authorization": "Bearer " + config.key("GROQ_API_KEY")},
             files={"file": ("speech.wav", wav(clip, RATE), "audio/wav")},
             data={"model": config.STT, "language": "en", "response_format": "verbose_json", "temperature": "0",

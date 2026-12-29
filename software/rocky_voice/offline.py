@@ -380,7 +380,7 @@ class Offline:
             if m["guest"]:
                 return PRIVATE
             name = found[2] if re.sub(r"[ -]", "", found[2]) not in ("todo", "") else "to-do"
-            items = [x["text"] for x in self.lists.todos if not x["done"]] if name == "to-do" and self.lists else m["lists"].get(name, [])
+            items = m["lists"].get(name, []) + ([x["text"] for x in self.lists.todos if not x["done"]] if self.lists and name in ("to-do", "shopping", "grocery") else [])
             there = any(words(found[1]) <= words(i) for i in items)
             return Reply(f"Yes, it's on your {name} list." if there else f"No, it isn't on your {name} list.", "happy" if there else "neutral", 0.4)
         if found := re.fullmatch(r"(?:add|put) (.+?) (?:to|on|onto|in) (?:my |the |our )?(.*?) ?list", r):
@@ -552,10 +552,11 @@ class Offline:
 
     # --- focus and stopwatch ---
     def _work(self, t, said):
-        if found := re.fullmatch(r"(?:start (?:a )?|let's |lets |begin (?:a )?|i (?:need|want) to |help me )?(?:focus|pomodoro|study|work|deep work)(?: (?:session|time|mode|timer|with me))*(?: for (.+))?", t):
-            if found[1] and not length(found[1]):
+        if found := re.fullmatch(r"(?:start (?:a )?|let's |lets |begin (?:a )?|set a |i (?:need|want) to |help me )?(?:(?P<first>.+?) )?(?:focus|pomodoro|study|work|deep work)(?: (?:session|time|mode|timer|with me))*(?: for (.+))?", t):
+            asked = found["first"] or found[2]
+            if asked and not length(asked):
                 return None
-            work = length(found[1] or "") or 1500
+            work = length(asked or "") or 1500
             self.focus = dict(work=work, rest=300 if work >= 900 else 60, until=self.clock() + work, resting=False, rounds=0)
             return Reply(f"Okay, {spoken(work)} of focus. I'll be right here, being quiet.", "determined", 0.5, sound="focus_start",
                          screen=("focus", dict(label="FOCUS", seconds=work, total=work)))
@@ -717,17 +718,13 @@ class Offline:
         if not self.weather or not re.fullmatch(r"(what's|what is|how's|how is|tell me)( the)? (weather|temperature|forecast)( like)?( (outside|today|tomorrow|right now|tonight))*|(will it|is it going to) (rain|snow)( today| tomorrow)?|is it (cold|hot|warm|raining|snowing|sunny|cloudy|windy)( outside| out)?( today)?|do i need (an umbrella|a coat|a jacket)( today| tomorrow)?|how (hot|cold|warm) is it( outside| today)*", t):
             return None
         from rocky_helpers.google import NotReady
-        old = ""
+        if not self.allowed("weather"):
+            return Reply("The weather is turned off. Say, turn on the weather.", "neutral", 0.4)
         try:
-            w = self.weather.now()
+            w, hours = self.weather.last()
         except NotReady as problem:
-            if not (last := self.weather.saved()):
-                return Reply(str(problem), "worried", 0.4)
-            made, w = last
-            hours = (self.wall().timestamp() - made) / 3600
-            if hours > 48:
-                return Reply("I can't get the weather, and my last forecast is too old.", "worried", 0.4)
-            old = f"I'm offline, but {spoken(round(hours) * 3600) if hours >= 1 else 'a little while'} ago this was the forecast. "
+            return Reply(str(problem), "worried", 0.4)
+        old = f"I'm offline, but {spoken(round(hours) * 3600) if hours >= 1 else 'a little while'} ago this was the forecast. " if hours else ""
         name = f"{self._today() + timedelta('tomorrow' in t):%A}"
         day = next((d for d in w["days"] if d["day"] == name), None)
         if not day:

@@ -20,7 +20,7 @@ class Monitor(ThreadingHTTPServer):
     def do(self, order):
         """Carry out one thing the page asked for. Wrong values raise ValueError."""
         tracker, what, value = self.tracker, order.get("do"), order.get("value")
-        if what in ("follow", "motors", "sleep"):
+        if what in ("follow", "motors", "sleep", "watch"):
             if not isinstance(value, bool):
                 raise ValueError(f"{what} is on or off")
             if what == "sleep":

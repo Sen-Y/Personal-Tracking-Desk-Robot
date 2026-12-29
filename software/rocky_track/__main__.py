@@ -53,6 +53,8 @@ def main(build=None, about=__doc__):
         camera.pose = lambda: head.camera_at(time.monotonic() - tuning.camera_delay)
     tracker = Tracker(camera, finder, head, RobotFace(settings=Settings.load()), tuning)
     tracker.screen = screen
+    if not options.pretend:
+        tracker.reopen = lambda: open_camera(options.camera)
     try:
         app = build(tracker, options) if build else None
     except RuntimeError as problem:

@@ -3,6 +3,7 @@
     python -m rocky_helpers              see what's connected
     python -m rocky_helpers signin       connect Gmail and Google Calendar
     python -m rocky_helpers town Boston  for the weather
+    python -m rocky_helpers updates      the list of things Rocky couldn't do, to copy
     python -m rocky_helpers chat         type to Claude with all the tools
 """
 import os
@@ -59,6 +60,9 @@ def main():
             print("Connected.")
         elif what == "town" and more:
             print("Weather for", weather.set_town(more))
+        elif what == "updates":
+            from .wishes import Wishes
+            print(Wishes().page())
         elif what == "chat":
             chat()
         elif what:
