@@ -133,3 +133,17 @@ systemctl --user restart rocky
 | You want the old boot settings | `sudo cp /boot/firmware/config.txt.before-rocky /boot/firmware/config.txt` |
 
 Copy any error into Claude as it is.
+
+## Status and next steps
+
+Last checked on the Pi with the camera, touch sensor and tracking page connected.
+
+**Working:** the Pi, the camera (`rpicam-still` and the tracking page), the touch sensor on GPIO 26 (pin 37), and the setup and check scripts.
+
+**Not yet tested:**
+- **Speaker:** the first speaker smelled and buzzed, so it's disconnected. Fit a replacement (4 to 8 ohm, about 3 W), check its wiring, and test quietly with `speaker-test -c 2 -t wav -l 1`. Turn the Pi off before changing any wires.
+- **Microphone:** not connected yet. Plug it in, then run `bash pi/check.sh`.
+- **Screen:** not connected yet.
+- **Servos:** measure them before fitting the horns. Power them from their own 5 V supply, with grounds joined.
+
+Before powering up, check that no two pins touch and that the speaker is connected to the amp's + and − terminals.
